@@ -4,7 +4,6 @@ import {
   setError,
   setTimer,
   setPreviewStream,
-  setPlaybackBlob,
   populateSelect,
   getSettings,
   setControlsState,
@@ -54,7 +53,6 @@ const MODE = {
 
 let recorder = null;
 let recordedChunks = [];
-let recordingBlob = null;
 let compositeStop = null;
 let audioContext = null;
 let timerId = null;
@@ -88,8 +86,26 @@ function updateInputAvailability() {
   });
 }
 
+async function requestPermissions({ needsCam, needsMic }) {
+  if (!needsCam && !needsMic) return;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: needsCam,
+      audio: needsMic,
+    });
+    stopStreamTracks(stream);
+  } catch (error) {
+    throw new Error("Permisos denegados para camara o microfono.");
+  }
+}
+
 async function refreshDevices() {
   try {
+    const { mode } = getSettings();
+    await requestPermissions({
+      needsCam: needsCamera(mode),
+      needsMic: needsMic(mode),
+    });
     const devices = await navigator.mediaDevices.enumerateDevices();
     const cameras = devices.filter((device) => device.kind === "videoinput");
     const mics = devices.filter((device) => device.kind === "audioinput");
@@ -104,15 +120,12 @@ async function refreshDevices() {
 
 function resetState() {
   recordedChunks = [];
-  recordingBlob = null;
   elapsedMs = 0;
-  setPlaybackBlob(null);
   setPreviewStream(null);
   setTimer(0);
   setControlsState({
     isRecording: false,
     isPaused: false,
-    canSave: false,
     canPause: false,
     canStop: false,
   });
@@ -240,7 +253,6 @@ async function startRecording() {
   setControlsState({
     isRecording: true,
     isPaused: false,
-    canSave: false,
     canPause: true,
     canStop: true,
   });
@@ -248,6 +260,10 @@ async function startRecording() {
 
   try {
     const settings = getSettings();
+    await requestPermissions({
+      needsCam: needsCamera(settings.mode),
+      needsMic: needsMic(settings.mode),
+    });
     const { stream, quality } = await buildStreams(settings);
 
     setPreviewStream(stream);
@@ -266,12 +282,11 @@ async function startRecording() {
 
     recorder.onstop = () => {
       const mimeType = recorderSetup.mimeType || "video/webm";
-      recordingBlob = new Blob(recordedChunks, { type: mimeType });
-      setPlaybackBlob(recordingBlob);
+      const recordingBlob = new Blob(recordedChunks, { type: mimeType });
+      downloadRecording(recordingBlob, settings.fileName);
       setControlsState({
         isRecording: false,
         isPaused: false,
-        canSave: true,
         canPause: false,
         canStop: false,
       });
@@ -332,10 +347,8 @@ function togglePause() {
   }
 }
 
-function saveRecording() {
-  if (!recordingBlob) return;
-  const { fileName } = getSettings();
-  const url = URL.createObjectURL(recordingBlob);
+function downloadRecording(blob, fileName) {
+  const url = URL.createObjectURL(blob);
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = `${fileName}.webm`;
@@ -356,7 +369,6 @@ function init() {
   ui.startBtn.addEventListener("click", startRecording);
   ui.stopBtn.addEventListener("click", () => stopRecording(false));
   ui.pauseBtn.addEventListener("click", togglePause);
-  ui.saveBtn.addEventListener("click", saveRecording);
 
   if (navigator.mediaDevices?.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", refreshDevices);

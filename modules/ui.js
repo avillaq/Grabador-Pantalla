@@ -7,10 +7,8 @@ const ui = {
   startBtn: document.getElementById("startBtn"),
   pauseBtn: document.getElementById("pauseBtn"),
   stopBtn: document.getElementById("stopBtn"),
-  saveBtn: document.getElementById("saveBtn"),
   refreshDevicesBtn: document.getElementById("refreshDevicesBtn"),
   preview: document.getElementById("preview"),
-  playback: document.getElementById("playback"),
   timer: document.getElementById("timer"),
   status: document.getElementById("status"),
   error: document.getElementById("error"),
@@ -44,17 +42,6 @@ function setPreviewStream(stream) {
   ui.preview.srcObject = stream || null;
 }
 
-function setPlaybackBlob(blob) {
-  if (!blob) {
-    ui.playback.removeAttribute("src");
-    ui.playback.hidden = true;
-    return;
-  }
-  const url = URL.createObjectURL(blob);
-  ui.playback.src = url;
-  ui.playback.hidden = false;
-  ui.playback.onloadeddata = () => URL.revokeObjectURL(url);
-}
 
 function populateSelect(select, devices, placeholder) {
   select.innerHTML = "";
@@ -85,18 +72,11 @@ function getSettings() {
   };
 }
 
-function setControlsState({
-  isRecording,
-  isPaused,
-  canSave,
-  canPause,
-  canStop,
-}) {
+function setControlsState({ isRecording, isPaused, canPause, canStop }) {
   ui.startBtn.disabled = isRecording;
   ui.pauseBtn.disabled = !canPause;
   ui.pauseBtn.textContent = isPaused ? "Reanudar" : "Pausar";
   ui.stopBtn.disabled = !canStop;
-  ui.saveBtn.disabled = !canSave;
 }
 
 function setInputsEnabled({ cameraEnabled, micEnabled }) {
@@ -110,7 +90,6 @@ export {
   setError,
   setTimer,
   setPreviewStream,
-  setPlaybackBlob,
   populateSelect,
   getSettings,
   setControlsState,
