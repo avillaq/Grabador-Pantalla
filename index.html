@@ -1,106 +1,96 @@
 <!DOCTYPE html>
 <html lang="es">
-<head>
-  <meta charset="UTF-8">
-  <title>Grabador de Pantalla</title>
-  <style>
-    body {
-      font-family: Arial, sans-serif;
-      text-align: center;
-      margin-top: 50px;
-    }
-    button {
-      padding: 10px 20px;
-      margin: 10px;
-      font-size: 16px;
-    }
-    video {
-      margin-top: 20px;
-      max-width: 80%;
-      border: 1px solid #ccc;
-    }
-  </style>
-</head>
-<body>
-  <h1>Grabador de Pantalla</h1>
-  <button id="startBtn">Iniciar Grabación</button>
-  <button id="stopBtn" disabled>Detener Grabación</button>
-  <br>
-  <video id="preview" autoplay muted></video>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Grabador de Pantalla</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="hero">
+        <p class="eyebrow">Grabador web</p>
+        <h1>Grabador de Pantalla</h1>
+        <p class="subtitle">
+          Captura pantalla, camara y microfono en un flujo simple y eficiente.
+        </p>
+      </header>
 
-  <script>
-    let mediaRecorder;
-    let recordedChunks = [];
+      <main class="grid">
+        <section class="panel">
+          <h2>Configuracion</h2>
 
-    const startBtn = document.getElementById("startBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    const preview = document.getElementById("preview");
+          <div class="field">
+            <label for="mode">Modo</label>
+            <select id="mode">
+              <option value="screen">Pantalla</option>
+              <option value="screen_mic">Pantalla + microfono</option>
+              <option value="screen_cam">Pantalla + camara (PIP)</option>
+              <option value="screen_cam_mic">Pantalla + camara + microfono</option>
+              <option value="cam">Camara</option>
+            </select>
+          </div>
 
-    startBtn.onclick = async () => {
-      try {
-        const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: {
-            cursor: "always",
-            displaySurface: "monitor",
-            width: { ideal: 1920 },
-            height: { ideal: 1080 },
-            frameRate: { ideal: 60 }
-          },
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            sampleRate: 44100
-          }
-        });
+          <div class="field">
+            <label for="cameraSelect">Camara</label>
+            <select id="cameraSelect"></select>
+          </div>
 
-        preview.srcObject = stream;
+          <div class="field">
+            <label for="micSelect">Microfono</label>
+            <select id="micSelect"></select>
+          </div>
 
-        // opciones de MediaRecorder para mejor calidad
-        const options = {
-          mimeType: 'video/webm;codecs=h264',
-          videoBitsPerSecond: 5000000
-        };
+          <button id="refreshDevicesBtn" class="ghost" type="button">
+            Actualizar dispositivos
+          </button>
 
-        if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-          options.mimeType = 'video/webm;codecs=vp8';
-        }
-        
-        if (!MediaRecorder.isTypeSupported(options.mimeType)) {
-          options.mimeType = 'video/webm';
-          delete options.videoBitsPerSecond;
-        }
+          <div class="field">
+            <label for="quality">Calidad</label>
+            <select id="quality">
+              <option value="low">Baja · 720p · 24 fps</option>
+              <option value="medium" selected>Media · 1080p · 30 fps</option>
+              <option value="high">Alta · 1080p · 60 fps</option>
+            </select>
+          </div>
 
-        mediaRecorder = new MediaRecorder(stream, options);
-        recordedChunks = [];
+          <div class="field">
+            <label for="fileName">Nombre de archivo</label>
+            <input id="fileName" type="text" value="grabacion" />
+          </div>
 
-        mediaRecorder.ondataavailable = event => {
-          if (event.data.size > 0) recordedChunks.push(event.data);
-        };
+          <div class="controls">
+            <button id="startBtn" class="primary" type="button">Iniciar</button>
+            <button id="pauseBtn" type="button" disabled>Pausar</button>
+            <button id="stopBtn" type="button" disabled>Detener</button>
+          </div>
 
-        mediaRecorder.onstop = () => {
-          const blob = new Blob(recordedChunks, { type: options.mimeType });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement("a");
-          a.href = url;
-          a.download = "grabacion.webm";
-          a.click();
-          URL.revokeObjectURL(url);
-        };
+          <div class="meta">
+            <span id="timer">00:00</span>
+            <span id="status" class="status status--idle">Listo</span>
+          </div>
 
-        mediaRecorder.start();
-        startBtn.disabled = true;
-        stopBtn.disabled = false;
-      } catch (err) {
-        console.error("Error al iniciar la grabación:", err);
-      }
-    };
+          <p id="error" class="error" hidden></p>
 
-    stopBtn.onclick = () => {
-      mediaRecorder.stop();
-      preview.srcObject.getTracks().forEach(track => track.stop());
-      startBtn.disabled = false;
-      stopBtn.disabled = true;
-    };
-  </script>
-</body>
+          <button id="saveBtn" class="ghost" type="button" disabled>
+            Guardar grabacion
+          </button>
+
+          <p class="hint">
+            Se intentara capturar audio del sistema cuando el navegador lo permita.
+          </p>
+        </section>
+
+        <section class="panel preview">
+          <h2>Vista previa</h2>
+          <div class="video-stack">
+            <video id="preview" autoplay muted playsinline></video>
+            <video id="playback" controls playsinline hidden></video>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <script type="module" src="app.js"></script>
+  </body>
 </html>
