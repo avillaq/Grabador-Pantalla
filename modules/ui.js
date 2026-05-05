@@ -1,6 +1,9 @@
 const ui = {
   mode: document.getElementById("mode"),
   cameraSelect: document.getElementById("cameraSelect"),
+  pipControls: document.getElementById("pipControls"),
+  pipPosition: document.getElementById("pipPosition"),
+  pipSize: document.getElementById("pipSize"),
   micSelect: document.getElementById("micSelect"),
   quality: document.getElementById("quality"),
   fileName: document.getElementById("fileName"),
@@ -9,12 +12,15 @@ const ui = {
   stopBtn: document.getElementById("stopBtn"),
   refreshDevicesBtn: document.getElementById("refreshDevicesBtn"),
   preview: document.getElementById("preview"),
+  micMeter: document.getElementById("micMeter"),
+  micMeterBar: document.getElementById("micMeterBar"),
   timer: document.getElementById("timer"),
   status: document.getElementById("status"),
   error: document.getElementById("error"),
 };
 
 const statusClasses = ["status--idle", "status--recording", "status--paused"];
+let configLocked = false;
 
 function setStatus(text, state) {
   ui.status.textContent = text;
@@ -42,6 +48,15 @@ function setPreviewStream(stream) {
   ui.preview.srcObject = stream || null;
 }
 
+function setMicMeterVisible(isVisible) {
+  ui.micMeter.hidden = !isVisible;
+}
+
+function setMicMeterLevel(level) {
+  const clamped = Math.min(1, Math.max(0, level));
+  ui.micMeterBar.style.width = `${Math.round(clamped * 100)}%`;
+}
+
 
 function populateSelect(select, devices, placeholder) {
   select.innerHTML = "";
@@ -66,6 +81,8 @@ function getSettings() {
   return {
     mode: ui.mode.value,
     cameraId: ui.cameraSelect.value,
+    pipPosition: ui.pipPosition.value,
+    pipSize: ui.pipSize.value,
     micId: ui.micSelect.value,
     quality: ui.quality.value,
     fileName: ui.fileName.value.trim() || "grabacion",
@@ -80,8 +97,38 @@ function setControlsState({ isRecording, isPaused, canPause, canStop }) {
 }
 
 function setInputsEnabled({ cameraEnabled, micEnabled }) {
+  if (configLocked) {
+    ui.cameraSelect.disabled = true;
+    ui.micSelect.disabled = true;
+    return;
+  }
   ui.cameraSelect.disabled = !cameraEnabled;
   ui.micSelect.disabled = !micEnabled;
+}
+
+function setPipControlsEnabled(isEnabled) {
+  ui.pipControls.classList.toggle("is-collapsed", !isEnabled);
+  if (configLocked) {
+    ui.pipPosition.disabled = true;
+    ui.pipSize.disabled = true;
+    return;
+  }
+  ui.pipPosition.disabled = !isEnabled;
+  ui.pipSize.disabled = !isEnabled;
+}
+
+function setConfigLocked(isLocked) {
+  configLocked = isLocked;
+  ui.mode.disabled = isLocked;
+  ui.quality.disabled = isLocked;
+  ui.fileName.disabled = isLocked;
+  ui.refreshDevicesBtn.disabled = isLocked;
+  if (isLocked) {
+    ui.cameraSelect.disabled = true;
+    ui.micSelect.disabled = true;
+    ui.pipPosition.disabled = true;
+    ui.pipSize.disabled = true;
+  }
 }
 
 export {
@@ -90,8 +137,12 @@ export {
   setError,
   setTimer,
   setPreviewStream,
+  setMicMeterVisible,
+  setMicMeterLevel,
   populateSelect,
   getSettings,
   setControlsState,
   setInputsEnabled,
+  setPipControlsEnabled,
+  setConfigLocked,
 };

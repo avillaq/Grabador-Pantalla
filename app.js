@@ -4,10 +4,14 @@ import {
   setError,
   setTimer,
   setPreviewStream,
+  setMicMeterVisible,
+  setMicMeterLevel,
   populateSelect,
   getSettings,
   setControlsState,
   setInputsEnabled,
+  setPipControlsEnabled,
+  setConfigLocked,
 } from "./modules/ui.js";
 import {
   getDisplayStream,
@@ -64,6 +68,12 @@ let cameraStream = null;
 let micStream = null;
 let finalStream = null;
 
+let idlePreviewStream = null;
+let idleMicStream = null;
+let meterAudioContext = null;
+let meterRafId = null;
+let previewRequestId = 0;
+
 function isScreenMode(mode) {
   return [MODE.SCREEN, MODE.SCREEN_MIC, MODE.SCREEN_CAM, MODE.SCREEN_CAM_MIC].includes(
     mode
@@ -78,12 +88,21 @@ function needsMic(mode) {
   return [MODE.SCREEN_MIC, MODE.SCREEN_CAM_MIC].includes(mode);
 }
 
+function needsPip(mode) {
+  return [MODE.SCREEN_CAM, MODE.SCREEN_CAM_MIC].includes(mode);
+}
+
 function updateInputAvailability() {
   const { mode } = getSettings();
+  if (!needsMic(mode)) {
+    setMicMeterVisible(false);
+    setMicMeterLevel(0);
+  }
   setInputsEnabled({
     cameraEnabled: needsCamera(mode),
     micEnabled: needsMic(mode),
   });
+  setPipControlsEnabled(needsPip(mode));
 }
 
 async function requestPermissions({ needsCam, needsMic }) {
@@ -113,6 +132,7 @@ async function refreshDevices() {
     populateSelect(ui.cameraSelect, cameras, "Camara no disponible");
     populateSelect(ui.micSelect, mics, "Microfono no disponible");
     updateInputAvailability();
+    await startIdlePreview(getSettings());
   } catch (error) {
     setError("No se pudieron cargar los dispositivos.");
   }
@@ -123,6 +143,8 @@ function resetState() {
   elapsedMs = 0;
   setPreviewStream(null);
   setTimer(0);
+  setMicMeterVisible(false);
+  setConfigLocked(false);
   setControlsState({
     isRecording: false,
     isPaused: false,
@@ -150,6 +172,8 @@ function stopTimer() {
 }
 
 function cleanupStreams() {
+  stopIdlePreview();
+  stopMicMeter();
   if (compositeStop) {
     compositeStop();
     compositeStop = null;
@@ -165,6 +189,105 @@ function cleanupStreams() {
   if (audioContext) {
     audioContext.close();
     audioContext = null;
+  }
+}
+
+function stopMicMeter() {
+  if (meterRafId) {
+    cancelAnimationFrame(meterRafId);
+    meterRafId = null;
+  }
+  if (meterAudioContext) {
+    meterAudioContext.close();
+    meterAudioContext = null;
+  }
+  setMicMeterVisible(false);
+  setMicMeterLevel(0);
+}
+
+function stopIdlePreview() {
+  stopMicMeter();
+  stopStreamTracks(idlePreviewStream);
+  stopStreamTracks(idleMicStream);
+  idlePreviewStream = null;
+  idleMicStream = null;
+}
+
+function startMicMeter(stream) {
+  if (!stream) return;
+  stopMicMeter();
+  meterAudioContext = new AudioContext();
+  const source = meterAudioContext.createMediaStreamSource(stream);
+  const analyser = meterAudioContext.createAnalyser();
+  analyser.fftSize = 256;
+  source.connect(analyser);
+  const data = new Uint8Array(analyser.frequencyBinCount);
+
+  const tick = () => {
+    analyser.getByteFrequencyData(data);
+    const rms = Math.sqrt(data.reduce((sum, value) => sum + value * value, 0) / data.length);
+    const level = rms / 255;
+    setMicMeterLevel(level);
+    meterRafId = requestAnimationFrame(tick);
+  };
+
+  setMicMeterVisible(true);
+  tick();
+}
+
+async function startIdlePreview(settings) {
+  const requestId = ++previewRequestId;
+  stopIdlePreview();
+
+  if (recorder && recorder.state !== "inactive") {
+    return;
+  }
+
+  const cameraNeeded = needsCamera(settings.mode);
+  const micNeeded = needsMic(settings.mode);
+  if (!cameraNeeded && !micNeeded) {
+    setPreviewStream(null);
+    stopMicMeter();
+    return;
+  }
+
+  try {
+    await requestPermissions({ needsCam: cameraNeeded, needsMic: micNeeded });
+    if (requestId !== previewRequestId) return;
+
+    if (cameraNeeded) {
+      idlePreviewStream = await getCameraStream({
+        deviceId: settings.cameraId,
+        width: QUALITY_PRESETS[settings.quality]?.width,
+        height: QUALITY_PRESETS[settings.quality]?.height,
+        fps: QUALITY_PRESETS[settings.quality]?.fps,
+      });
+      if (requestId !== previewRequestId) {
+        stopStreamTracks(idlePreviewStream);
+        idlePreviewStream = null;
+        return;
+      }
+      setPreviewStream(idlePreviewStream);
+    } else {
+      setPreviewStream(null);
+    }
+
+    if (micNeeded) {
+      idleMicStream = await getMicStream({ deviceId: settings.micId });
+      if (requestId !== previewRequestId) {
+        stopStreamTracks(idleMicStream);
+        idleMicStream = null;
+        return;
+      }
+      startMicMeter(idleMicStream);
+    } else {
+      stopMicMeter();
+    }
+  } catch (error) {
+    if (requestId === previewRequestId) {
+      setError("No se pudo iniciar la vista previa.");
+      stopMicMeter();
+    }
   }
 }
 
@@ -212,12 +335,19 @@ async function buildStreams(settings) {
   let baseStream = null;
 
   if (screenNeeded && cameraNeeded) {
+    const pipScaleMap = {
+      small: 0.2,
+      medium: 0.25,
+      large: 0.33,
+    };
     const composite = await createCompositeStream({
       screenStream,
       cameraStream,
       width: quality.width,
       height: quality.height,
       fps: quality.fps,
+      pipScale: pipScaleMap[settings.pipSize] || 0.25,
+      pipPosition: settings.pipPosition,
     });
     compositeStop = composite.stop;
     baseStream = composite.stream;
@@ -250,6 +380,8 @@ async function startRecording() {
   setError("");
   elapsedMs = 0;
   setTimer(0);
+  stopIdlePreview();
+  setConfigLocked(true);
   setControlsState({
     isRecording: true,
     isPaused: false,
@@ -267,6 +399,11 @@ async function startRecording() {
     const { stream, quality } = await buildStreams(settings);
 
     setPreviewStream(stream);
+    if (needsMic(settings.mode)) {
+      startMicMeter(micStream);
+    } else {
+      stopMicMeter();
+    }
 
     const recorderSetup = createRecorder(stream, quality);
     recorder = recorderSetup.recorder;
@@ -293,6 +430,8 @@ async function startRecording() {
       setStatus("Finalizado", "idle");
       stopTimer();
       cleanupStreams();
+      setConfigLocked(false);
+      updateInputAvailability();
     };
 
     recorder.start(500);
@@ -304,11 +443,12 @@ async function startRecording() {
     setControlsState({
       isRecording: false,
       isPaused: false,
-      canSave: false,
       canPause: false,
       canStop: false,
     });
     setStatus("Listo", "idle");
+    setConfigLocked(false);
+    updateInputAvailability();
   }
 }
 
@@ -328,7 +468,6 @@ function togglePause() {
     setControlsState({
       isRecording: true,
       isPaused: true,
-      canSave: false,
       canPause: true,
       canStop: true,
     });
@@ -339,7 +478,6 @@ function togglePause() {
     setControlsState({
       isRecording: true,
       isPaused: false,
-      canSave: false,
       canPause: true,
       canStop: true,
     });
@@ -363,6 +501,15 @@ function init() {
 
   ui.mode.addEventListener("change", () => {
     updateInputAvailability();
+    startIdlePreview(getSettings());
+  });
+
+  ui.cameraSelect.addEventListener("change", () => {
+    startIdlePreview(getSettings());
+  });
+
+  ui.micSelect.addEventListener("change", () => {
+    startIdlePreview(getSettings());
   });
 
   ui.refreshDevicesBtn.addEventListener("click", refreshDevices);

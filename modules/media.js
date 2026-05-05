@@ -70,7 +70,15 @@ function waitForVideoReady(video) {
   });
 }
 
-async function createCompositeStream({ screenStream, cameraStream, width, height, fps }) {
+async function createCompositeStream({
+  screenStream,
+  cameraStream,
+  width,
+  height,
+  fps,
+  pipScale = 0.25,
+  pipPosition = "bottom-right",
+}) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
 
@@ -100,14 +108,22 @@ async function createCompositeStream({ screenStream, cameraStream, width, height
     ctx.drawImage(screenVideo, 0, 0, canvas.width, canvas.height);
 
     if (cameraVideo.readyState >= 2) {
-      const pipWidth = Math.round(canvas.width * 0.25);
+      const scale = Math.min(Math.max(pipScale, 0.15), 0.4);
+      const pipWidth = Math.round(canvas.width * scale);
       const ratio = cameraVideo.videoHeight
         ? cameraVideo.videoWidth / cameraVideo.videoHeight
         : 16 / 9;
       const pipHeight = Math.round(pipWidth / ratio);
       const margin = Math.round(canvas.width * 0.02);
-      const x = canvas.width - pipWidth - margin;
-      const y = canvas.height - pipHeight - margin;
+      let x = canvas.width - pipWidth - margin;
+      let y = canvas.height - pipHeight - margin;
+
+      if (pipPosition.includes("left")) {
+        x = margin;
+      }
+      if (pipPosition.includes("top")) {
+        y = margin;
+      }
 
       ctx.save();
       ctx.shadowColor = "rgba(0, 0, 0, 0.3)";

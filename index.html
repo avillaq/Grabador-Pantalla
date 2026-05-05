@@ -36,6 +36,27 @@
             <select id="cameraSelect"></select>
           </div>
 
+          <div id="pipControls" class="pip-controls is-collapsed">
+            <div class="field">
+              <label for="pipPosition">Posicion de camara</label>
+              <select id="pipPosition">
+                <option value="bottom-right" selected>Abajo derecha</option>
+                <option value="bottom-left">Abajo izquierda</option>
+                <option value="top-right">Arriba derecha</option>
+                <option value="top-left">Arriba izquierda</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="pipSize">Tamano de camara</label>
+              <select id="pipSize">
+                <option value="small">Pequeno</option>
+                <option value="medium" selected>Medio</option>
+                <option value="large">Grande</option>
+              </select>
+            </div>
+          </div>
+
           <div class="field">
             <label for="micSelect">Microfono</label>
             <select id="micSelect"></select>
@@ -81,6 +102,12 @@
           <h2>Vista previa</h2>
           <div class="video-stack">
             <video id="preview" autoplay muted playsinline></video>
+          </div>
+          <div id="micMeter" class="mic-meter" hidden>
+            <span class="mic-meter__label">Microfono</span>
+            <span class="mic-meter__track">
+              <span id="micMeterBar" class="mic-meter__bar"></span>
+            </span>
           </div>
         </section>
       </main>
