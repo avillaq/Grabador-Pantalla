@@ -1,6 +1,9 @@
 const ui = {
   mode: document.getElementById("mode"),
+  cameraControls: document.getElementById("cameraControls"),
   cameraSelect: document.getElementById("cameraSelect"),
+  micControls: document.getElementById("micControls"),
+  deviceActions: document.getElementById("deviceActions"),
   pipControls: document.getElementById("pipControls"),
   pipPosition: document.getElementById("pipPosition"),
   pipSize: document.getElementById("pipSize"),
@@ -96,7 +99,11 @@ function setControlsState({ isRecording, isPaused, canPause, canStop }) {
   ui.stopBtn.disabled = !canStop;
 }
 
-function setInputsEnabled({ cameraEnabled, micEnabled }) {
+function setDeviceControlsState({ cameraEnabled, micEnabled }) {
+  const showActions = cameraEnabled || micEnabled;
+  ui.cameraControls.classList.toggle("is-collapsed", !cameraEnabled);
+  ui.micControls.classList.toggle("is-collapsed", !micEnabled);
+  ui.deviceActions.classList.toggle("is-collapsed", !showActions);
   if (configLocked) {
     ui.cameraSelect.disabled = true;
     ui.micSelect.disabled = true;
@@ -142,7 +149,7 @@ export {
   populateSelect,
   getSettings,
   setControlsState,
-  setInputsEnabled,
+  setDeviceControlsState,
   setPipControlsEnabled,
   setConfigLocked,
 };

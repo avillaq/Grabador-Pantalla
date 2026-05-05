@@ -9,7 +9,7 @@ import {
   populateSelect,
   getSettings,
   setControlsState,
-  setInputsEnabled,
+  setDeviceControlsState,
   setPipControlsEnabled,
   setConfigLocked,
 } from "./modules/ui.js";
@@ -98,7 +98,7 @@ function updateInputAvailability() {
     setMicMeterVisible(false);
     setMicMeterLevel(0);
   }
-  setInputsEnabled({
+  setDeviceControlsState({
     cameraEnabled: needsCamera(mode),
     micEnabled: needsMic(mode),
   });
@@ -501,7 +501,7 @@ function init() {
 
   ui.mode.addEventListener("change", () => {
     updateInputAvailability();
-    startIdlePreview(getSettings());
+    refreshDevices();
   });
 
   ui.cameraSelect.addEventListener("change", () => {

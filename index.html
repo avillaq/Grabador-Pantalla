@@ -31,9 +31,11 @@
             </select>
           </div>
 
-          <div class="field">
-            <label for="cameraSelect">Camara</label>
-            <select id="cameraSelect"></select>
+          <div id="cameraControls" class="device-controls is-collapsed">
+            <div class="field">
+              <label for="cameraSelect">Camara</label>
+              <select id="cameraSelect"></select>
+            </div>
           </div>
 
           <div id="pipControls" class="pip-controls is-collapsed">
@@ -57,14 +59,18 @@
             </div>
           </div>
 
-          <div class="field">
-            <label for="micSelect">Microfono</label>
-            <select id="micSelect"></select>
+          <div id="micControls" class="device-controls is-collapsed">
+            <div class="field">
+              <label for="micSelect">Microfono</label>
+              <select id="micSelect"></select>
+            </div>
           </div>
 
-          <button id="refreshDevicesBtn" class="ghost" type="button">
-            Actualizar dispositivos
-          </button>
+          <div id="deviceActions" class="device-actions is-collapsed">
+            <button id="refreshDevicesBtn" class="ghost" type="button">
+              Actualizar dispositivos
+            </button>
+          </div>
 
           <div class="field">
             <label for="quality">Calidad</label>

@@ -194,6 +194,34 @@ h1 {
   opacity: 1;
   transform: translateY(0);
   transition: max-height 0.25s ease, opacity 0.2s ease, transform 0.25s ease;
+  margin: 0 12px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 12px;
+}
+
+.device-controls {
+  display: grid;
+  gap: 14px;
+  overflow: hidden;
+  max-height: 140px;
+  opacity: 1;
+  transform: translateY(0);
+  transition: max-height 0.25s ease, opacity 0.2s ease, transform 0.25s ease;
+  margin: 0 12px;
+  padding: 10px 12px;
+  background: color-mix(in srgb, var(--muted) 35%, transparent);
+  border-radius: 12px;
+}
+
+.device-actions {
+  display: grid;
+  overflow: hidden;
+  max-height: 80px;
+  opacity: 1;
+  transform: translateY(0);
+  transition: max-height 0.25s ease, opacity 0.2s ease, transform 0.25s ease;
+  padding: 10px 12px;
 }
 
 .pip-controls.is-collapsed {
@@ -201,6 +229,26 @@ h1 {
   opacity: 0;
   transform: translateY(-6px);
   pointer-events: none;
+  margin: 0;
+  padding: 0;
+}
+
+.device-controls.is-collapsed {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  margin: 0;
+  padding: 0;
+}
+
+.device-actions.is-collapsed {
+  max-height: 0;
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  margin: 0;
+  padding: 0;
 }
 
 label {
