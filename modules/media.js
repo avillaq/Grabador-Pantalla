@@ -216,6 +216,10 @@ async function createCompositeStream({
   const targetSize = computeEvenDimensions(srcWidth, srcHeight, width, height);
   canvas.width = targetSize.width;
   canvas.height = targetSize.height;
+  if (ctx) {
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "medium";
+  }
 
   const state = {
     pipScale,
@@ -258,12 +262,12 @@ async function createCompositeStream({
 
       // Evitar limpiar 2M de píxeles si la captura cubre todo el canvas
       if (offsetX !== 0 || offsetY !== 0 || drawW < canvas.width || drawH < canvas.height) {
-        ctx.fillStyle = "#0b1120";
+        ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
       ctx.drawImage(screenVideo, offsetX, offsetY, drawW, drawH);
     } else {
-      ctx.fillStyle = "#0b1120";
+      ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 

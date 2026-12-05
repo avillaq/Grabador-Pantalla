@@ -4,10 +4,10 @@ import { computeEvenDimensions } from "./utils.js";
 
 const VIDEO_CODEC_CANDIDATES = {
   mp4: [
-    { webcodecs: "avc1.4d002a", muxer: "avc" },
-    { webcodecs: "avc1.42002a", muxer: "avc" },
     { webcodecs: "avc1.64002a", muxer: "avc" },
     { webcodecs: "avc1.640032", muxer: "avc" },
+    { webcodecs: "avc1.4d002a", muxer: "avc" },
+    { webcodecs: "avc1.42002a", muxer: "avc" },
     { webcodecs: "avc1.42001f", muxer: "avc" },
     { webcodecs: "vp09.00.31.08", muxer: "vp9" },
   ],
@@ -338,9 +338,13 @@ function createFrameNormalizer(targetWidth, targetHeight, frameDurationUs) {
         canvas.height = targetHeight;
       }
       ctx = canvas.getContext("2d", { alpha: false });
+      if (ctx) {
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "medium";
+      }
     }
 
-    ctx.fillStyle = "#0b1120";
+    ctx.fillStyle = "#000000";
     ctx.fillRect(0, 0, targetWidth, targetHeight);
 
     const sw = frame.displayWidth || targetWidth;
