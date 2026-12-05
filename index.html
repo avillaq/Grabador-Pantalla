@@ -9,59 +9,80 @@
   <body>
     <div class="page">
       <header class="hero">
-        <p class="eyebrow">Grabador web</p>
-        <h1>Grabador de Pantalla</h1>
-        <p class="subtitle">
-          Captura pantalla, camara y microfono en un flujo simple y eficiente.
-        </p>
+        <div class="hero__top">
+          <div>
+            <p class="eyebrow">Grabador web</p>
+            <h1>Grabador de Pantalla</h1>
+            <p class="subtitle">
+              Captura pantalla, cámara y micrófono en MP4 o WebM.
+            </p>
+          </div>
+          <button
+            id="themeToggleBtn"
+            class="ghost theme-toggle"
+            type="button"
+            aria-pressed="false"
+            title="Cambiar tema claro/oscuro"
+          >
+            Modo oscuro
+          </button>
+        </div>
       </header>
 
       <main class="grid">
         <section class="panel">
-          <h2>Configuracion</h2>
+          <h2>Configuración</h2>
 
           <div class="field">
             <label for="mode">Modo</label>
             <select id="mode">
               <option value="screen">Pantalla</option>
-              <option value="screen_mic">Pantalla + microfono</option>
-              <option value="screen_cam">Pantalla + camara (PIP)</option>
-              <option value="screen_cam_mic">Pantalla + camara + microfono</option>
-              <option value="cam">Camara</option>
+              <option value="screen_mic">Pantalla + micrófono</option>
+              <option value="screen_cam">Pantalla + cámara (PIP)</option>
+              <option value="screen_cam_mic">Pantalla + cámara + micrófono</option>
+              <option value="cam_mic">Cámara + micrófono</option>
+              <option value="cam">Solo cámara</option>
             </select>
           </div>
 
           <div id="cameraControls" class="device-controls is-collapsed">
             <div class="field">
-              <label for="cameraSelect">Camara</label>
+              <label for="cameraSelect">Cámara</label>
               <select id="cameraSelect"></select>
             </div>
           </div>
 
           <div id="pipControls" class="pip-controls is-collapsed">
-            <div class="field">
-              <label for="pipPosition">Posicion de camara</label>
-              <select id="pipPosition">
-                <option value="bottom-right" selected>Abajo derecha</option>
-                <option value="bottom-left">Abajo izquierda</option>
-                <option value="top-right">Arriba derecha</option>
-                <option value="top-left">Arriba izquierda</option>
-              </select>
+            <div class="field-row">
+              <div class="field">
+                <label for="pipPosition">Posición de cámara</label>
+                <select id="pipPosition">
+                  <option value="bottom-right" selected>Abajo derecha</option>
+                  <option value="bottom-left">Abajo izquierda</option>
+                  <option value="top-right">Arriba derecha</option>
+                  <option value="top-left">Arriba izquierda</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="pipSize">Tamaño de cámara</label>
+                <select id="pipSize">
+                  <option value="small">Pequeño</option>
+                  <option value="medium" selected>Medio</option>
+                  <option value="large">Grande</option>
+                </select>
+              </div>
             </div>
 
-            <div class="field">
-              <label for="pipSize">Tamano de camara</label>
-              <select id="pipSize">
-                <option value="small">Pequeno</option>
-                <option value="medium" selected>Medio</option>
-                <option value="large">Grande</option>
-              </select>
-            </div>
+            <label class="checkbox-field" for="pipMirror">
+              <input id="pipMirror" type="checkbox" checked />
+              <span>Espejar cámara</span>
+            </label>
           </div>
 
           <div id="micControls" class="device-controls is-collapsed">
             <div class="field">
-              <label for="micSelect">Microfono</label>
+              <label for="micSelect">Micrófono</label>
               <select id="micSelect"></select>
             </div>
           </div>
@@ -72,35 +93,91 @@
             </button>
           </div>
 
-          <div class="field">
-            <label for="quality">Calidad</label>
-            <select id="quality">
-              <option value="low">Baja · 720p · 24 fps</option>
-              <option value="medium" selected>Media · 1080p · 30 fps</option>
-              <option value="high">Alta · 1080p · 60 fps</option>
-            </select>
+          <div class="field-row">
+            <div class="field">
+              <label for="format">Formato</label>
+              <select id="format">
+                <option value="mp4" selected>MP4</option>
+                <option value="webm">WebM</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="quality">Calidad</label>
+              <select id="quality">
+                <option value="low">Baja · 720p · 24 fps</option>
+                <option value="medium" selected>Media · 1080p · 30 fps</option>
+                <option value="high">Alta · 1080p · 60 fps</option>
+              </select>
+            </div>
           </div>
 
           <div class="field">
             <label for="fileName">Nombre de archivo</label>
-            <input id="fileName" type="text" value="grabacion" />
+            <input id="fileName" type="text" value="grabacion" placeholder="grabacion" />
           </div>
 
           <div class="controls">
             <button id="startBtn" class="primary" type="button">Iniciar</button>
             <button id="pauseBtn" type="button" disabled>Pausar</button>
-            <button id="stopBtn" type="button" disabled>Detener</button>
+            <button
+              id="muteMicBtn"
+              class="ghost icon-btn"
+              type="button"
+              aria-label="Silenciar micrófono"
+              title="Silenciar micrófono"
+              aria-pressed="false"
+              hidden
+              disabled
+            >
+              <svg
+                class="icon icon-mic-on"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                <line x1="12" x2="12" y1="19" y2="22" />
+              </svg>
+              <svg
+                class="icon icon-mic-off"
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              >
+                <line x1="2" x2="22" y1="2" y2="22" />
+                <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
+                <path d="M5 10v2a7 7 0 0 0 12 5" />
+                <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
+                <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
+                <line x1="12" x2="12" y1="19" y2="22" />
+              </svg>
+            </button>
+            <button id="stopBtn" class="danger" type="button" disabled>Detener</button>
           </div>
 
           <div class="meta">
-            <span id="timer">00:00</span>
-            <span id="status" class="status status--idle">Listo</span>
+            <span id="timer" class="timer">00:00</span>
+            <span id="status" class="status status--idle" aria-live="polite">Listo</span>
           </div>
 
-          <p id="error" class="error" hidden></p>
+          <p id="error" class="error" role="alert" aria-live="assertive" hidden></p>
 
           <p class="hint">
-            Se intentara capturar audio del sistema cuando el navegador lo permita.
+            El audio del sistema se autoriza al seleccionar la pantalla o pestaña.
           </p>
         </section>
 
@@ -110,7 +187,7 @@
             <video id="preview" autoplay muted playsinline></video>
           </div>
           <div id="micMeter" class="mic-meter" hidden>
-            <span class="mic-meter__label">Microfono</span>
+            <span class="mic-meter__label">Micrófono</span>
             <span class="mic-meter__track">
               <span id="micMeterBar" class="mic-meter__bar"></span>
             </span>

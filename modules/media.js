@@ -1,3 +1,5 @@
+import { computeEvenDimensions, computePipRect } from "./utils.js";
+
 async function getDisplayStream({ width, height, fps, withAudio }) {
   return navigator.mediaDevices.getDisplayMedia({
     video: {
@@ -11,27 +13,47 @@ async function getDisplayStream({ width, height, fps, withAudio }) {
 }
 
 async function getCameraStream({ deviceId, width, height, fps }) {
-  return navigator.mediaDevices.getUserMedia({
-    video: {
-      deviceId: deviceId ? { exact: deviceId } : undefined,
-      width: { ideal: width },
-      height: { ideal: height },
-      frameRate: { ideal: fps },
-    },
-    audio: false,
-  });
+  const baseVideo = {
+    width: { ideal: width },
+    height: { ideal: height },
+    frameRate: { ideal: fps },
+  };
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      video: deviceId ? { ...baseVideo, deviceId: { exact: deviceId } } : baseVideo,
+      audio: false,
+    });
+  } catch (error) {
+    if (deviceId && error?.name === "OverconstrainedError") {
+      return navigator.mediaDevices.getUserMedia({
+        video: baseVideo,
+        audio: false,
+      });
+    }
+    throw error;
+  }
 }
 
 async function getMicStream({ deviceId }) {
-  return navigator.mediaDevices.getUserMedia({
-    audio: {
-      deviceId: deviceId ? { exact: deviceId } : undefined,
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-    video: false,
-  });
+  const baseAudio = {
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  };
+  try {
+    return await navigator.mediaDevices.getUserMedia({
+      audio: deviceId ? { ...baseAudio, deviceId: { exact: deviceId } } : baseAudio,
+      video: false,
+    });
+  } catch (error) {
+    if (deviceId && error?.name === "OverconstrainedError") {
+      return navigator.mediaDevices.getUserMedia({
+        audio: baseAudio,
+        video: false,
+      });
+    }
+    throw error;
+  }
 }
 
 function stopStreamTracks(stream) {
@@ -39,61 +61,140 @@ function stopStreamTracks(stream) {
   stream.getTracks().forEach((track) => track.stop());
 }
 
-function mixAudioTracks(...streams) {
-  const audioTracks = streams
-    .filter(Boolean)
-    .flatMap((stream) => stream.getAudioTracks());
+/**
+ * Mezcla las pistas de audio del sistema y del micrófono con control de ganancia,
+ * compresor anti-clipping y un AnalyserNode reutilizable para el vúmetro.
+ */
+async function mixAudioTracks({ screenStream, micStream }) {
+  const screenAudioTracks = screenStream ? screenStream.getAudioTracks() : [];
+  const micAudioTracks = micStream ? micStream.getAudioTracks() : [];
 
-  if (!audioTracks.length) {
-    return { track: null, context: null };
+  if (!screenAudioTracks.length && !micAudioTracks.length) {
+    return {
+      track: null,
+      context: null,
+      micAnalyser: null,
+      setMicMuted: () => {},
+    };
   }
 
   const context = new AudioContext();
+  if (context.state === "suspended") {
+    await context.resume();
+  }
+
   const destination = context.createMediaStreamDestination();
+  destination.channelCount = 2;
+  destination.channelCountMode = "explicit";
 
-  audioTracks.forEach((track) => {
-    const sourceStream = new MediaStream([track]);
-    const sourceNode = context.createMediaStreamSource(sourceStream);
-    sourceNode.connect(destination);
-  });
+  const compressor = context.createDynamicsCompressor();
+  compressor.threshold.value = -12;
+  compressor.knee.value = 18;
+  compressor.ratio.value = 4;
+  compressor.attack.value = 0.003;
+  compressor.release.value = 0.2;
+  compressor.connect(destination);
 
-  return { track: destination.stream.getAudioTracks()[0], context };
+  if (screenAudioTracks.length) {
+    const systemGain = context.createGain();
+    systemGain.gain.value = 1;
+    screenAudioTracks.forEach((track) => {
+      const source = context.createMediaStreamSource(new MediaStream([track]));
+      source.connect(systemGain);
+    });
+    systemGain.connect(compressor);
+  }
+
+  let micGain = null;
+  let micAnalyser = null;
+  if (micAudioTracks.length) {
+    micGain = context.createGain();
+    micGain.gain.value = 1;
+    micAnalyser = context.createAnalyser();
+    micAnalyser.fftSize = 512;
+
+    micAudioTracks.forEach((track) => {
+      const source = context.createMediaStreamSource(new MediaStream([track]));
+      source.connect(micGain);
+    });
+    micGain.connect(micAnalyser);
+    micGain.connect(compressor);
+  }
+
+  return {
+    track: destination.stream.getAudioTracks()[0] || null,
+    context,
+    micAnalyser,
+    setMicMuted(muted) {
+      if (micGain) {
+        micGain.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.015);
+      }
+    },
+  };
 }
 
 function waitForVideoReady(video) {
   return new Promise((resolve) => {
-    if (video.readyState >= 2) {
+    if (video.readyState >= 2 && video.videoWidth > 0) {
       resolve();
       return;
     }
-    video.onloadedmetadata = () => resolve();
+    const onReady = () => {
+      if (video.videoWidth > 0 || video.readyState >= 2) {
+        video.removeEventListener("loadedmetadata", onReady);
+        video.removeEventListener("loadeddata", onReady);
+        resolve();
+      }
+    };
+    video.addEventListener("loadedmetadata", onReady);
+    video.addEventListener("loadeddata", onReady);
   });
 }
 
+function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+  ctx.beginPath();
+  if (typeof ctx.roundRect === "function") {
+    ctx.roundRect(x, y, width, height, radius);
+  } else {
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + width - radius, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
+    ctx.lineTo(x + width, y + height - radius);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
+    ctx.lineTo(x + radius, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
+    ctx.lineTo(x, y + radius);
+    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.closePath();
+  }
+}
+
+/**
+ * Crea un stream compuesto (Pantalla + PIP de cámara) usando un Web Worker como reloj
+ * para evitar el throttling de requestAnimationFrame en segundo plano.
+ */
 async function createCompositeStream({
   screenStream,
   cameraStream,
   width,
   height,
-  fps,
+  fps = 30,
   pipScale = 0.25,
   pipPosition = "bottom-right",
+  pipMirror = true,
 }) {
   const canvas = document.createElement("canvas");
-  const ctx = canvas.getContext("2d");
-
-  const screenTrack = screenStream.getVideoTracks()[0];
-  const settings = screenTrack.getSettings();
-  canvas.width = settings.width || width || 1280;
-  canvas.height = settings.height || height || 720;
+  const ctx = canvas.getContext("2d", { alpha: false });
 
   const screenVideo = document.createElement("video");
   screenVideo.srcObject = screenStream;
   screenVideo.muted = true;
+  screenVideo.playsInline = true;
 
   const cameraVideo = document.createElement("video");
   cameraVideo.srcObject = cameraStream;
   cameraVideo.muted = true;
+  cameraVideo.playsInline = true;
 
   await Promise.all([
     screenVideo.play(),
@@ -102,52 +203,135 @@ async function createCompositeStream({
     waitForVideoReady(cameraVideo),
   ]);
 
-  let rafId = 0;
+  const screenTrack = screenStream.getVideoTracks()[0];
+  const trackSettings = screenTrack?.getSettings() || {};
+  const srcWidth = screenVideo.videoWidth || trackSettings.width || width || 1280;
+  const srcHeight = screenVideo.videoHeight || trackSettings.height || height || 720;
+
+  const targetSize = computeEvenDimensions(srcWidth, srcHeight, width, height);
+  canvas.width = targetSize.width;
+  canvas.height = targetSize.height;
+
+  const state = {
+    pipScale,
+    pipPosition,
+    pipMirror,
+    stopped: false,
+  };
+
+  let cachedPipKey = "";
+  let cachedPipRect = null;
+
+  const getPipRect = () => {
+    const key = `${canvas.width}x${canvas.height}:${cameraVideo.videoWidth}x${cameraVideo.videoHeight}:${state.pipScale}:${state.pipPosition}`;
+    if (key !== cachedPipKey || !cachedPipRect) {
+      cachedPipKey = key;
+      cachedPipRect = computePipRect({
+        canvasWidth: canvas.width,
+        canvasHeight: canvas.height,
+        cameraWidth: cameraVideo.videoWidth,
+        cameraHeight: cameraVideo.videoHeight,
+        pipScale: state.pipScale,
+        pipPosition: state.pipPosition,
+      });
+    }
+    return cachedPipRect;
+  };
 
   const drawFrame = () => {
-    ctx.drawImage(screenVideo, 0, 0, canvas.width, canvas.height);
+    if (state.stopped) return;
 
-    if (cameraVideo.readyState >= 2) {
-      const scale = Math.min(Math.max(pipScale, 0.15), 0.4);
-      const pipWidth = Math.round(canvas.width * scale);
-      const ratio = cameraVideo.videoHeight
-        ? cameraVideo.videoWidth / cameraVideo.videoHeight
-        : 16 / 9;
-      const pipHeight = Math.round(pipWidth / ratio);
-      const margin = Math.round(canvas.width * 0.02);
-      let x = canvas.width - pipWidth - margin;
-      let y = canvas.height - pipHeight - margin;
+    if (screenVideo.readyState >= 2 && screenVideo.videoWidth > 0) {
+      const sw = screenVideo.videoWidth;
+      const sh = screenVideo.videoHeight;
+      const scale = Math.min(canvas.width / sw, canvas.height / sh);
+      const drawW = Math.round(sw * scale);
+      const drawH = Math.round(sh * scale);
+      const offsetX = Math.round((canvas.width - drawW) / 2);
+      const offsetY = Math.round((canvas.height - drawH) / 2);
 
-      if (pipPosition.includes("left")) {
-        x = margin;
+      // Evitar limpiar 2M de píxeles si la captura cubre todo el canvas
+      if (offsetX !== 0 || offsetY !== 0 || drawW < canvas.width || drawH < canvas.height) {
+        ctx.fillStyle = "#0b1120";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
       }
-      if (pipPosition.includes("top")) {
-        y = margin;
-      }
-
-      ctx.save();
-      ctx.shadowColor = "rgba(0, 0, 0, 0.3)";
-      ctx.shadowBlur = 12;
-      ctx.drawImage(cameraVideo, x, y, pipWidth, pipHeight);
-      ctx.restore();
+      ctx.drawImage(screenVideo, offsetX, offsetY, drawW, drawH);
+    } else {
+      ctx.fillStyle = "#0b1120";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
 
-    rafId = requestAnimationFrame(drawFrame);
+    if (cameraVideo.readyState >= 2 && cameraVideo.videoWidth > 0) {
+      const rect = getPipRect();
+
+      ctx.save();
+      drawRoundedRectPath(ctx, rect.x + 2, rect.y + 4, rect.width, rect.height, rect.radius);
+      ctx.fillStyle = "rgba(2, 6, 23, 0.35)";
+      ctx.fill();
+      ctx.restore();
+
+      ctx.save();
+      drawRoundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, rect.radius);
+      ctx.clip();
+
+      if (state.pipMirror) {
+        ctx.translate(rect.x + rect.width, rect.y);
+        ctx.scale(-1, 1);
+        ctx.drawImage(cameraVideo, 0, 0, rect.width, rect.height);
+      } else {
+        ctx.drawImage(cameraVideo, rect.x, rect.y, rect.width, rect.height);
+      }
+      ctx.restore();
+
+      ctx.save();
+      drawRoundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, rect.radius);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.stroke();
+      ctx.restore();
+    }
   };
 
   drawFrame();
 
+  let worker = null;
+  let fallbackIntervalId = null;
+
+  try {
+    worker = new Worker(new URL("./timer.worker.js", import.meta.url));
+    worker.onmessage = () => drawFrame();
+    worker.postMessage({ type: "start", fps });
+  } catch {
+    const intervalMs = Math.max(8, Math.round(1000 / Math.max(1, fps)));
+    fallbackIntervalId = window.setInterval(drawFrame, intervalMs);
+  }
+
   const stream = canvas.captureStream(fps);
 
+  const updateOptions = (next = {}) => {
+    if (typeof next.pipScale === "number") state.pipScale = next.pipScale;
+    if (typeof next.pipPosition === "string") state.pipPosition = next.pipPosition;
+    if (typeof next.pipMirror === "boolean") state.pipMirror = next.pipMirror;
+  };
+
   const stop = () => {
-    cancelAnimationFrame(rafId);
+    state.stopped = true;
+    if (worker) {
+      worker.postMessage({ type: "stop" });
+      worker.terminate();
+      worker = null;
+    }
+    if (fallbackIntervalId !== null) {
+      window.clearInterval(fallbackIntervalId);
+      fallbackIntervalId = null;
+    }
     screenVideo.pause();
     cameraVideo.pause();
     screenVideo.srcObject = null;
     cameraVideo.srcObject = null;
   };
 
-  return { stream, stop };
+  return { stream, stop, updateOptions };
 }
 
 export {
