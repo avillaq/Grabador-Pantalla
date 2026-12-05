@@ -24,7 +24,7 @@ async function getCameraStream({ deviceId, width, height, fps }) {
       audio: false,
     });
   } catch (error) {
-    if (deviceId && error?.name === "OverconstrainedError") {
+    if (deviceId && (error?.name === "OverconstrainedError" || error?.name === "NotFoundError")) {
       return navigator.mediaDevices.getUserMedia({
         video: baseVideo,
         audio: false,
@@ -46,7 +46,7 @@ async function getMicStream({ deviceId }) {
       video: false,
     });
   } catch (error) {
-    if (deviceId && error?.name === "OverconstrainedError") {
+    if (deviceId && (error?.name === "OverconstrainedError" || error?.name === "NotFoundError")) {
       return navigator.mediaDevices.getUserMedia({
         audio: baseAudio,
         video: false,
@@ -64,6 +64,8 @@ function stopStreamTracks(stream) {
 /**
  * Mezcla las pistas de audio del sistema y del micrófono con control de ganancia,
  * compresor anti-clipping y un AnalyserNode reutilizable para el vúmetro.
+ * Si solo hay audio de pantalla/pestaña (sin micrófono), devuelve la pista directa
+ * para evitar re-muestreo y desfase de reloj en AudioContext al minimizar.
  */
 async function mixAudioTracks({ screenStream, micStream }) {
   const screenAudioTracks = screenStream ? screenStream.getAudioTracks() : [];
@@ -72,6 +74,15 @@ async function mixAudioTracks({ screenStream, micStream }) {
   if (!screenAudioTracks.length && !micAudioTracks.length) {
     return {
       track: null,
+      context: null,
+      micAnalyser: null,
+      setMicMuted: () => {},
+    };
+  }
+
+  if (!micAudioTracks.length) {
+    return {
+      track: screenAudioTracks[0],
       context: null,
       micAnalyser: null,
       setMicMuted: () => {},
@@ -105,30 +116,24 @@ async function mixAudioTracks({ screenStream, micStream }) {
     systemGain.connect(compressor);
   }
 
-  let micGain = null;
-  let micAnalyser = null;
-  if (micAudioTracks.length) {
-    micGain = context.createGain();
-    micGain.gain.value = 1;
-    micAnalyser = context.createAnalyser();
-    micAnalyser.fftSize = 512;
+  const micGain = context.createGain();
+  micGain.gain.value = 1;
+  const micAnalyser = context.createAnalyser();
+  micAnalyser.fftSize = 512;
 
-    micAudioTracks.forEach((track) => {
-      const source = context.createMediaStreamSource(new MediaStream([track]));
-      source.connect(micGain);
-    });
-    micGain.connect(micAnalyser);
-    micGain.connect(compressor);
-  }
+  micAudioTracks.forEach((track) => {
+    const source = context.createMediaStreamSource(new MediaStream([track]));
+    source.connect(micGain);
+  });
+  micGain.connect(micAnalyser);
+  micGain.connect(compressor);
 
   return {
     track: destination.stream.getAudioTracks()[0] || null,
     context,
     micAnalyser,
     setMicMuted(muted) {
-      if (micGain) {
-        micGain.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.015);
-      }
+      micGain.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.015);
     },
   };
 }
@@ -216,6 +221,7 @@ async function createCompositeStream({
     pipScale,
     pipPosition,
     pipMirror,
+    paused: false,
     stopped: false,
   };
 
@@ -239,7 +245,7 @@ async function createCompositeStream({
   };
 
   const drawFrame = () => {
-    if (state.stopped) return;
+    if (state.stopped || state.paused) return;
 
     if (screenVideo.readyState >= 2 && screenVideo.videoWidth > 0) {
       const sw = screenVideo.videoWidth;
@@ -292,19 +298,39 @@ async function createCompositeStream({
     }
   };
 
-  drawFrame();
-
   let worker = null;
   let fallbackIntervalId = null;
+
+  const startTicking = () => {
+    if (worker) {
+      worker.postMessage({ type: "start", fps });
+      return;
+    }
+    if (fallbackIntervalId === null) {
+      const intervalMs = Math.max(8, Math.round(1000 / Math.max(1, fps)));
+      fallbackIntervalId = window.setInterval(drawFrame, intervalMs);
+    }
+  };
+
+  const stopTicking = () => {
+    if (worker) {
+      worker.postMessage({ type: "stop" });
+    }
+    if (fallbackIntervalId !== null) {
+      window.clearInterval(fallbackIntervalId);
+      fallbackIntervalId = null;
+    }
+  };
+
+  drawFrame();
 
   try {
     worker = new Worker(new URL("./timer.worker.js", import.meta.url));
     worker.onmessage = () => drawFrame();
-    worker.postMessage({ type: "start", fps });
   } catch {
-    const intervalMs = Math.max(8, Math.round(1000 / Math.max(1, fps)));
-    fallbackIntervalId = window.setInterval(drawFrame, intervalMs);
+    worker = null;
   }
+  startTicking();
 
   const stream = canvas.captureStream(fps);
 
@@ -314,16 +340,25 @@ async function createCompositeStream({
     if (typeof next.pipMirror === "boolean") state.pipMirror = next.pipMirror;
   };
 
+  const pause = () => {
+    if (state.stopped || state.paused) return;
+    state.paused = true;
+    stopTicking();
+  };
+
+  const resume = () => {
+    if (state.stopped || !state.paused) return;
+    state.paused = false;
+    drawFrame();
+    startTicking();
+  };
+
   const stop = () => {
     state.stopped = true;
+    stopTicking();
     if (worker) {
-      worker.postMessage({ type: "stop" });
       worker.terminate();
       worker = null;
-    }
-    if (fallbackIntervalId !== null) {
-      window.clearInterval(fallbackIntervalId);
-      fallbackIntervalId = null;
     }
     screenVideo.pause();
     cameraVideo.pause();
@@ -331,7 +366,7 @@ async function createCompositeStream({
     cameraVideo.srcObject = null;
   };
 
-  return { stream, stop, updateOptions };
+  return { stream, pause, resume, stop, updateOptions };
 }
 
 export {
