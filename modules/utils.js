@@ -315,3 +315,28 @@ export function computeSplitLayout({
 
   return { screenRect, cameraRect };
 }
+
+/**
+ * Resuelve la resolución y FPS de captura para la cámara de forma automática:
+ * - Si acompaña a pantalla (PiP / Split): tope 1280x720 @ 30 fps para evitar sobrecarga.
+ * - Si es solo cámara: hasta 1920x1080 respetando los FPS del preset.
+ */
+export function resolveCameraCaptureQuality(quality = {}, { withScreen = false } = {}) {
+  const qWidth = Number(quality?.width) || 1920;
+  const qHeight = Number(quality?.height) || 1080;
+  const qFps = Number(quality?.fps) || 30;
+
+  if (withScreen) {
+    return {
+      width: Math.min(qWidth, 1280),
+      height: Math.min(qHeight, 720),
+      fps: Math.min(qFps, 30),
+    };
+  }
+
+  return {
+    width: Math.min(qWidth, 1920),
+    height: Math.min(qHeight, 1080),
+    fps: qFps,
+  };
+}

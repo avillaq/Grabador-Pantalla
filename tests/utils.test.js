@@ -9,6 +9,7 @@ import {
   normalizePipPosition,
   computePipRect,
   computeSplitLayout,
+  resolveCameraCaptureQuality,
 } from "../modules/utils.js";
 
 test("formatTime formats mm:ss and hh:mm:ss correctly", () => {
@@ -189,4 +190,27 @@ test("computeSplitLayout separates presentation on left and centered camera colu
   assert.equal(circleSplit.cameraRect.width, circleSplit.cameraRect.height);
   assert.equal(circleSplit.cameraRect.radius, Math.floor(circleSplit.cameraRect.width / 2));
   assert.ok(circleSplit.cameraRect.x >= circleSplit.screenRect.x + circleSplit.screenRect.width);
+});
+
+test("resolveCameraCaptureQuality caps camera to 720p30 with screen and up to 1080p standalone", () => {
+  assert.deepEqual(
+    resolveCameraCaptureQuality({ width: 2560, height: 1440, fps: 30 }, { withScreen: true }),
+    { width: 1280, height: 720, fps: 30 }
+  );
+  assert.deepEqual(
+    resolveCameraCaptureQuality({ width: 1920, height: 1080, fps: 60 }, { withScreen: true }),
+    { width: 1280, height: 720, fps: 30 }
+  );
+  assert.deepEqual(
+    resolveCameraCaptureQuality({ width: 1280, height: 720, fps: 24 }, { withScreen: true }),
+    { width: 1280, height: 720, fps: 24 }
+  );
+  assert.deepEqual(
+    resolveCameraCaptureQuality({ width: 3840, height: 2160, fps: 30 }, { withScreen: false }),
+    { width: 1920, height: 1080, fps: 30 }
+  );
+  assert.deepEqual(
+    resolveCameraCaptureQuality({ width: 1920, height: 1080, fps: 60 }, { withScreen: false }),
+    { width: 1920, height: 1080, fps: 60 }
+  );
 });

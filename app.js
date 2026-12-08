@@ -2,6 +2,7 @@ import {
   ui,
   setStatus,
   setError,
+  setQualityNotice,
   setTimer,
   setPreviewStream,
   setMicMeterVisible,
@@ -26,7 +27,12 @@ import {
 } from "./modules/media.js";
 import { createRecorder } from "./modules/recorder.js";
 import { createWakeLockController } from "./modules/wakeLock.js";
-import { computeFitRect, normalizePipPosition, sanitizeFileName } from "./modules/utils.js";
+import {
+  computeFitRect,
+  normalizePipPosition,
+  resolveCameraCaptureQuality,
+  sanitizeFileName,
+} from "./modules/utils.js";
 
 const PREFS_KEY = "grabador_pantalla_prefs_v2";
 
@@ -42,14 +48,28 @@ const QUALITY_PRESETS = {
     width: 1920,
     height: 1080,
     fps: 30,
-    videoBitsPerSecond: 6_500_000,
+    videoBitsPerSecond: 7_500_000,
     audioBitsPerSecond: 160_000,
   },
   high: {
     width: 1920,
     height: 1080,
     fps: 60,
-    videoBitsPerSecond: 10_000_000,
+    videoBitsPerSecond: 12_000_000,
+    audioBitsPerSecond: 192_000,
+  },
+  qhd: {
+    width: 2560,
+    height: 1440,
+    fps: 30,
+    videoBitsPerSecond: 14_000_000,
+    audioBitsPerSecond: 192_000,
+  },
+  uhd: {
+    width: 3840,
+    height: 2160,
+    fps: 30,
+    videoBitsPerSecond: 22_000_000,
     audioBitsPerSecond: 192_000,
   },
 };
@@ -191,6 +211,15 @@ function applySavedPreferences() {
     };
   }
   return prefs;
+}
+
+function updateQualityNotice() {
+  const { quality } = getSettings();
+  setQualityNotice(
+    quality === "uhd"
+      ? "4K exige hardware potente y genera archivos más pesados; si notas tirones o lag, usa 2K (1440p)."
+      : ""
+  );
 }
 
 function updateInputAvailability(deviceCounts = {}) {
@@ -405,10 +434,15 @@ async function syncDevicesAndPreview({
 
   try {
     const quality = QUALITY_PRESETS[settings.quality] || QUALITY_PRESETS.medium;
+    const cameraQuality = resolveCameraCaptureQuality(quality, {
+      withScreen: isScreenMode(settings.mode),
+    });
     const camIdToUse = settings.cameraId || preferredCameraId;
     const micIdToUse = settings.micId || preferredMicId;
 
-    const nextCameraKey = cameraNeeded ? `${camIdToUse}:${settings.quality}` : "";
+    const nextCameraKey = cameraNeeded
+      ? `${camIdToUse}:${cameraQuality.width}x${cameraQuality.height}@${cameraQuality.fps}`
+      : "";
     const nextMicKey = micNeeded ? `${micIdToUse}` : "";
 
     const shouldRestartCamera =
@@ -429,9 +463,9 @@ async function syncDevicesAndPreview({
         try {
           idlePreviewStream = await getCameraStream({
             deviceId: camIdToUse || undefined,
-            width: quality.width,
-            height: quality.height,
-            fps: quality.fps,
+            width: cameraQuality.width,
+            height: cameraQuality.height,
+            fps: cameraQuality.fps,
           });
           if (requestId !== previewRequestId || appState !== "idle") {
             stopStreamTracks(idlePreviewStream);
@@ -470,7 +504,7 @@ async function syncDevicesAndPreview({
     if (requestId !== previewRequestId || appState !== "idle") return;
 
     if (cameraNeeded && !camIdToUse && ui.cameraSelect.value && isStreamLive(idlePreviewStream)) {
-      idleCameraKey = `${ui.cameraSelect.value}:${settings.quality}`;
+      idleCameraKey = `${ui.cameraSelect.value}:${cameraQuality.width}x${cameraQuality.height}@${cameraQuality.fps}`;
     }
     if (micNeeded && !micIdToUse && ui.micSelect.value && isStreamLive(idleMicStream)) {
       idleMicKey = `${ui.micSelect.value}`;
@@ -578,11 +612,12 @@ async function buildStreams(settings) {
   }
 
   if (cameraNeeded) {
+    const cameraQuality = resolveCameraCaptureQuality(quality, { withScreen: screenNeeded });
     cameraStream = await getCameraStream({
       deviceId: settings.cameraId || undefined,
-      width: quality.width,
-      height: quality.height,
-      fps: quality.fps,
+      width: cameraQuality.width,
+      height: cameraQuality.height,
+      fps: cameraQuality.fps,
     });
     bindTrackEnded(cameraStream);
   }
@@ -1006,6 +1041,7 @@ function init() {
   const savedPrefs = applySavedPreferences();
 
   restoreToIdle("Listo");
+  updateQualityNotice();
   updateInputAvailability();
   syncDevicesAndPreview({
     preferredCameraId: savedPrefs.cameraId || "",
@@ -1036,6 +1072,7 @@ function init() {
 
   ui.quality.addEventListener("change", () => {
     savePreferences();
+    updateQualityNotice();
     if (appState === "idle" && needsCamera(getSettings().mode)) {
       syncDevicesAndPreview();
     }

@@ -16,6 +16,7 @@ const ui = {
   pipMirror: document.getElementById("pipMirror"),
   format: document.getElementById("format"),
   quality: document.getElementById("quality"),
+  qualityNotice: document.getElementById("qualityNotice"),
   fileName: document.getElementById("fileName"),
   startBtn: document.getElementById("startBtn"),
   pauseBtn: document.getElementById("pauseBtn"),
@@ -53,6 +54,12 @@ function setStatus(text, state) {
 function setError(message) {
   ui.error.textContent = message || "";
   ui.error.hidden = !message;
+}
+
+function setQualityNotice(message) {
+  if (!ui.qualityNotice) return;
+  ui.qualityNotice.textContent = message || "";
+  ui.qualityNotice.hidden = !message;
 }
 
 function setTimer(ms) {
@@ -199,6 +206,7 @@ export {
   ui,
   setStatus,
   setError,
+  setQualityNotice,
   setTimer,
   setPreviewStream,
   setMicMeterVisible,

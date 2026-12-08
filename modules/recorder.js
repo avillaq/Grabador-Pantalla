@@ -12,11 +12,59 @@ const VIDEO_CODEC_CANDIDATES = {
     { webcodecs: "avc1.42001f", muxer: "avc" },
     { webcodecs: "vp09.00.31.08", muxer: "vp9" },
   ],
+  mp4_qhd: [
+    { webcodecs: "avc1.640032", muxer: "avc" },
+    { webcodecs: "avc1.640033", muxer: "avc" },
+    { webcodecs: "avc1.64002a", muxer: "avc" },
+    { webcodecs: "avc1.4d0032", muxer: "avc" },
+    { webcodecs: "avc1.4d002a", muxer: "avc" },
+    { webcodecs: "avc1.42002a", muxer: "avc" },
+    { webcodecs: "vp09.00.40.08", muxer: "vp9" },
+    { webcodecs: "vp09.00.50.08", muxer: "vp9" },
+    { webcodecs: "vp09.00.31.08", muxer: "vp9" },
+  ],
+  mp4_uhd: [
+    { webcodecs: "avc1.640033", muxer: "avc" },
+    { webcodecs: "avc1.640034", muxer: "avc" },
+    { webcodecs: "avc1.640032", muxer: "avc" },
+    { webcodecs: "avc1.64002a", muxer: "avc" },
+    { webcodecs: "avc1.4d0033", muxer: "avc" },
+    { webcodecs: "avc1.420033", muxer: "avc" },
+    { webcodecs: "avc1.4d002a", muxer: "avc" },
+    { webcodecs: "vp09.00.50.08", muxer: "vp9" },
+    { webcodecs: "vp09.00.40.08", muxer: "vp9" },
+    { webcodecs: "vp09.00.31.08", muxer: "vp9" },
+  ],
   webm: [
     { webcodecs: "vp09.00.31.08", muxer: "V_VP9" },
     { webcodecs: "vp8", muxer: "V_VP8" },
   ],
+  webm_qhd: [
+    { webcodecs: "vp09.00.40.08", muxer: "V_VP9" },
+    { webcodecs: "vp09.00.50.08", muxer: "V_VP9" },
+    { webcodecs: "vp09.00.31.08", muxer: "V_VP9" },
+    { webcodecs: "vp8", muxer: "V_VP8" },
+  ],
+  webm_uhd: [
+    { webcodecs: "vp09.00.50.08", muxer: "V_VP9" },
+    { webcodecs: "vp09.00.51.08", muxer: "V_VP9" },
+    { webcodecs: "vp09.00.41.08", muxer: "V_VP9" },
+    { webcodecs: "vp09.00.31.08", muxer: "V_VP9" },
+    { webcodecs: "vp8", muxer: "V_VP8" },
+  ],
 };
+
+export function getVideoCodecCandidates(format = "mp4", width = 1920, height = 1080) {
+  const base = format === "mp4" ? "mp4" : "webm";
+  const pixels = (Number(width) || 0) * (Number(height) || 0);
+  if (pixels > 4_000_000) {
+    return VIDEO_CODEC_CANDIDATES[`${base}_uhd`];
+  }
+  if (pixels > 2_300_000) {
+    return VIDEO_CODEC_CANDIDATES[`${base}_qhd`];
+  }
+  return VIDEO_CODEC_CANDIDATES[base];
+}
 
 const AUDIO_CODEC_CANDIDATES = {
   mp4: [
@@ -198,7 +246,7 @@ async function selectSupportedVideoConfig({ format, width, height, bitrate, fps 
     return videoConfigCache.get(cacheKey);
   }
 
-  const candidates = VIDEO_CODEC_CANDIDATES[format] || VIDEO_CODEC_CANDIDATES.webm;
+  const candidates = getVideoCodecCandidates(format, width, height);
   const accelModes = ["no-preference", "prefer-software"];
 
   for (const candidate of candidates) {

@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   createTimestampAligner,
+  getVideoCodecCandidates,
   isWebCodecsSupported,
   pickMediaRecorderMimeType,
 } from "../modules/recorder.js";
@@ -179,4 +180,14 @@ test("createWakeLockController acquires during active recording and releases on 
       value: originalDocument,
     });
   }
+});
+
+test("getVideoCodecCandidates selects appropriate codec levels for 1080p, 2K, and 4K", () => {
+  assert.equal(getVideoCodecCandidates("mp4", 1920, 1080)[0].webcodecs, "avc1.64002a");
+  assert.equal(getVideoCodecCandidates("mp4", 2560, 1440)[0].webcodecs, "avc1.640032");
+  assert.equal(getVideoCodecCandidates("mp4", 3840, 2160)[0].webcodecs, "avc1.640033");
+
+  assert.equal(getVideoCodecCandidates("webm", 1920, 1080)[0].webcodecs, "vp09.00.31.08");
+  assert.equal(getVideoCodecCandidates("webm", 2560, 1440)[0].webcodecs, "vp09.00.40.08");
+  assert.equal(getVideoCodecCandidates("webm", 3840, 2160)[0].webcodecs, "vp09.00.50.08");
 });
