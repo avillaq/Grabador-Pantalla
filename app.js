@@ -230,6 +230,15 @@ function updateQualityNotice() {
 function syncControlsForState() {
   const { mode } = getSettings();
   const screenMode = isScreenMode(mode);
+  const hasLiveMic = needsMic(mode) && isStreamLive(micStream);
+  const allowMuteToggle =
+    hasLiveMic && (appState === "ready" || appState === "recording" || appState === "paused");
+
+  setMuteButtonState({
+    visible: allowMuteToggle,
+    muted: isMicMuted,
+    disabled: !allowMuteToggle,
+  });
 
   if (appState === "idle") {
     setControlsState({
@@ -237,37 +246,31 @@ function syncControlsForState() {
       selectScreenLabel: "Seleccionar pantalla",
       selectScreenPrimary: true,
       canSelectScreen: true,
+      showStart: !screenMode,
       canStart: !screenMode,
       startLabel: "Iniciar grabación",
       startPrimary: !screenMode,
-      startTitle: screenMode ? "Primero selecciona una pantalla para previsualizar" : "",
-      isPaused: false,
-      canPause: false,
-      canStop: false,
-      stopLabel: "Detener",
-      stopVariant: "danger",
+      showPause: false,
+      showStop: false,
       showReleaseScreen: false,
-      canReleaseScreen: false,
     });
     return;
   }
 
   if (appState === "preparing") {
+    const changingScreen = isStreamLive(screenStream);
     setControlsState({
       showSelectScreen: screenMode,
-      selectScreenLabel: isStreamLive(screenStream) ? "Cambiar pantalla" : "Seleccionar pantalla",
-      selectScreenPrimary: !isStreamLive(screenStream),
+      selectScreenLabel: changingScreen ? "Seleccionando..." : "Seleccionando pantalla...",
+      selectScreenPrimary: !changingScreen,
       canSelectScreen: false,
+      showStart: !screenMode,
       canStart: false,
-      startLabel: "Iniciar grabación",
-      startPrimary: false,
-      isPaused: false,
-      canPause: false,
-      canStop: false,
-      stopLabel: "Detener",
-      stopVariant: "danger",
+      startLabel: "Preparando...",
+      startPrimary: !screenMode,
+      showPause: false,
+      showStop: false,
       showReleaseScreen: false,
-      canReleaseScreen: false,
     });
     return;
   }
@@ -278,14 +281,12 @@ function syncControlsForState() {
       selectScreenLabel: "Cambiar pantalla",
       selectScreenPrimary: false,
       canSelectScreen: true,
+      showStart: true,
       canStart: true,
       startLabel: "Iniciar grabación",
       startPrimary: true,
-      isPaused: false,
-      canPause: false,
-      canStop: false,
-      stopLabel: "Detener",
-      stopVariant: "danger",
+      showPause: false,
+      showStop: false,
       showReleaseScreen: true,
       canReleaseScreen: true,
     });
@@ -295,17 +296,27 @@ function syncControlsForState() {
   if (appState === "countdown") {
     setControlsState({
       showSelectScreen: false,
-      canSelectScreen: false,
-      canStart: false,
-      startLabel: "Iniciando...",
-      startPrimary: true,
-      isPaused: false,
-      canPause: false,
+      showStart: false,
+      showPause: false,
+      showStop: true,
       canStop: true,
       stopLabel: "Cancelar",
       stopVariant: "ghost",
       showReleaseScreen: false,
-      canReleaseScreen: false,
+    });
+    return;
+  }
+
+  if (appState === "starting") {
+    setControlsState({
+      showSelectScreen: false,
+      showStart: true,
+      canStart: false,
+      startLabel: "Iniciando...",
+      startPrimary: true,
+      showPause: false,
+      showStop: false,
+      showReleaseScreen: false,
     });
     return;
   }
@@ -313,34 +324,28 @@ function syncControlsForState() {
   if (appState === "recording" || appState === "paused") {
     setControlsState({
       showSelectScreen: false,
-      canSelectScreen: false,
-      canStart: false,
-      startLabel: "Iniciar grabación",
-      startPrimary: false,
+      showStart: false,
+      showPause: true,
       isPaused: appState === "paused",
       canPause: true,
+      showStop: true,
       canStop: true,
       stopLabel: "Detener",
       stopVariant: "danger",
       showReleaseScreen: false,
-      canReleaseScreen: false,
     });
     return;
   }
 
   setControlsState({
     showSelectScreen: false,
-    canSelectScreen: false,
-    canStart: false,
-    startLabel: "Iniciar grabación",
-    startPrimary: false,
-    isPaused: false,
-    canPause: false,
+    showStart: false,
+    showPause: false,
+    showStop: true,
     canStop: false,
-    stopLabel: "Detener",
-    stopVariant: "danger",
+    stopLabel: "Procesando...",
+    stopVariant: "ghost",
     showReleaseScreen: false,
-    canReleaseScreen: false,
   });
 }
 
@@ -754,7 +759,6 @@ function runCountdown(seconds = 3) {
       }
 
       setCountdown(remaining);
-      setStatus(`Iniciando en ${remaining}...`, "paused");
       remaining -= 1;
       countdownTimerId = window.setTimeout(tick, 1000);
     };
@@ -809,8 +813,19 @@ async function composeAndAttachPreview(settings, { preserveMute = false } = {}) 
     compositeController.stop();
     compositeController = null;
   }
-  stopStreamTracks(finalStream);
-  finalStream = null;
+  if (finalStream) {
+    const sourceTracks = new Set([
+      ...(screenStream?.getTracks() || []),
+      ...(cameraStream?.getTracks() || []),
+      ...(micStream?.getTracks() || []),
+    ]);
+    finalStream.getTracks().forEach((track) => {
+      if (!sourceTracks.has(track)) {
+        track.stop();
+      }
+    });
+    finalStream = null;
+  }
 
   stopMicMeter();
   if (audioMix?.context) {
@@ -1105,7 +1120,6 @@ async function startRecording() {
       throw new Error("La fuente de video se detuvo antes de iniciar la grabación.");
     }
 
-    const hasMic = needsMic(settings.mode) && Boolean(micStream);
     recorder = createdRecorder;
     recorder.start();
     appState = "recording";
@@ -1113,7 +1127,6 @@ async function startRecording() {
     startTimer();
     setStatus("Grabando", "recording");
     syncControlsForState();
-    setMuteButtonState({ visible: hasMic, muted: isMicMuted, disabled: false });
     syncPipDragHandle();
   } catch (error) {
     console.error("No se pudo iniciar la grabación:", error);
@@ -1144,10 +1157,36 @@ async function stopRecording(fromEnded = false) {
   try {
     const result = await activeRecorder.stop();
     if (appState !== "finalizing") return;
-    cleanupStreams();
+
+    const keepScreenReady =
+      !fromEnded && isScreenMode(settings.mode) && isStreamLive(screenStream);
 
     if (result?.blob) {
       downloadRecording(result.blob, settings.fileName, result.format);
+    }
+
+    if (keepScreenReady) {
+      recorder = null;
+      wakeLock.release();
+      try {
+        await composeAndAttachPreview(settings, { preserveMute: true });
+        if (!isStreamLive(screenStream)) {
+          throw new Error("La pantalla compartida se detuvo.");
+        }
+        appState = "ready";
+        setConfigLocked("sources");
+        setStatus(result?.blob ? "Finalizado" : "Pantalla lista", "ready");
+        syncControlsForState();
+        syncPipDragHandle();
+        return;
+      } catch {
+        // Si alguna fuente dejó de estar disponible, liberar todo limpiamente
+      }
+    }
+
+    cleanupStreams();
+
+    if (result?.blob) {
       restoreToIdle("Finalizado", { resetTimer: false });
     } else {
       restoreToIdle("Listo");

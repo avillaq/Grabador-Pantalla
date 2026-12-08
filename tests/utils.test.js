@@ -88,6 +88,10 @@ test("computePipRect positions PIP in all corners and supports landscape, square
   assert.ok(br.y > tl.y);
   assert.equal(br.width, 480);
   assert.equal(br.height, 270);
+  assert.equal(tl.x, 8);
+  assert.equal(tl.y, 8);
+  assert.equal(br.x + br.width, 1920 - 8);
+  assert.equal(br.y + br.height, 1080 - 8);
 
   const sq = computePipRect({
     canvasWidth: 1920,

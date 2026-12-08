@@ -147,6 +147,10 @@ export function computeFitRect(sourceWidth, sourceHeight, targetRect, mode = "co
  * Normaliza una coordenada (x, y) en píxeles del canvas al rango [0..1] dentro del área
  * válida del PiP (respetando márgenes), para que sobreviva cambios de tamaño/forma.
  */
+export function computePipMargin(canvasWidth) {
+  return Math.max(4, Math.round((Number(canvasWidth) || 0) * 0.004));
+}
+
 export function normalizePipPosition({
   x,
   y,
@@ -156,7 +160,7 @@ export function normalizePipPosition({
   pipHeight,
   margin,
 }) {
-  const safeMargin = Number.isFinite(margin) ? margin : Math.max(12, Math.round(canvasWidth * 0.02));
+  const safeMargin = Number.isFinite(margin) ? margin : computePipMargin(canvasWidth);
   const minX = safeMargin;
   const maxX = Math.max(minX, canvasWidth - pipWidth - safeMargin);
   const minY = safeMargin;
@@ -209,7 +213,7 @@ export function computePipRect({
     radius = Math.min(18, Math.round(pipWidth * 0.06));
   }
 
-  const margin = Math.max(12, Math.round(canvasWidth * 0.02));
+  const margin = computePipMargin(canvasWidth);
   const minX = margin;
   const maxX = Math.max(minX, canvasWidth - pipWidth - margin);
   const minY = margin;

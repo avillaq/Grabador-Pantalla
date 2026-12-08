@@ -169,11 +169,20 @@
 
           <div class="studio-bar">
             <div class="controls">
+              <button id="startBtn" class="primary" type="button" hidden>
+                Iniciar grabación
+              </button>
               <button id="selectScreenBtn" class="primary" type="button">
                 Seleccionar pantalla
               </button>
-              <button id="startBtn" type="button" disabled>Iniciar grabación</button>
-              <button id="pauseBtn" type="button" disabled>Pausar</button>
+              <button id="pauseBtn" type="button" hidden>Pausar</button>
+              <button id="stopBtn" class="danger" type="button" hidden>Detener</button>
+              <button id="releaseScreenBtn" class="ghost" type="button" hidden>
+                Quitar pantalla
+              </button>
+            </div>
+
+            <div id="micMeter" class="mic-meter" hidden>
               <button
                 id="muteMicBtn"
                 class="ghost icon-btn"
@@ -220,13 +229,6 @@
                   <line x1="12" x2="12" y1="19" y2="22" />
                 </svg>
               </button>
-              <button id="stopBtn" class="danger" type="button" disabled>Detener</button>
-              <button id="releaseScreenBtn" class="ghost" type="button" hidden>
-                Quitar pantalla
-              </button>
-            </div>
-
-            <div id="micMeter" class="mic-meter" hidden>
               <span class="mic-meter__label">Micrófono</span>
               <span class="mic-meter__track">
                 <span id="micMeterBar" class="mic-meter__bar"></span>

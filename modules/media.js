@@ -1,4 +1,10 @@
-import { computeEvenDimensions, computeFitRect, computePipRect, computeSplitLayout } from "./utils.js";
+import {
+  computeEvenDimensions,
+  computeFitRect,
+  computePipMargin,
+  computePipRect,
+  computeSplitLayout,
+} from "./utils.js";
 
 const loadedWorkletContexts = new WeakSet();
 
@@ -570,7 +576,7 @@ async function createCompositeStream({
     pipPosition: state.pipPosition,
     pipShape: state.pipShape,
     pipRect: state.pipPosition === "split" ? null : getPipRect(),
-    margin: Math.max(12, Math.round(canvas.width * 0.02)),
+    margin: computePipMargin(canvas.width),
   });
 
   const pause = () => {

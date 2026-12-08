@@ -176,12 +176,15 @@ function setControlsState({
   selectScreenLabel = "Seleccionar pantalla",
   selectScreenPrimary = true,
   canSelectScreen = false,
+  showStart = false,
   canStart = false,
   startLabel = "Iniciar grabación",
   startPrimary = true,
   startTitle = "",
+  showPause = false,
   isPaused = false,
   canPause = false,
+  showStop = false,
   canStop = false,
   stopLabel = "Detener",
   stopVariant = "danger",
@@ -196,6 +199,7 @@ function setControlsState({
     ui.selectScreenBtn.classList.toggle("ghost", !selectScreenPrimary);
   }
 
+  ui.startBtn.hidden = !showStart;
   ui.startBtn.disabled = !canStart;
   ui.startBtn.textContent = startLabel;
   ui.startBtn.classList.toggle("primary", startPrimary);
@@ -205,9 +209,11 @@ function setControlsState({
     ui.startBtn.removeAttribute("title");
   }
 
+  ui.pauseBtn.hidden = !showPause;
   ui.pauseBtn.disabled = !canPause;
   ui.pauseBtn.textContent = isPaused ? "Reanudar" : "Pausar";
 
+  ui.stopBtn.hidden = !showStop;
   ui.stopBtn.disabled = !canStop;
   ui.stopBtn.textContent = stopLabel;
   ui.stopBtn.classList.toggle("danger", stopVariant === "danger");
