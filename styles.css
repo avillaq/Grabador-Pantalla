@@ -434,6 +434,16 @@ button:hover:not(:disabled) {
   font-weight: 600;
 }
 
+.status--ready {
+  background: color-mix(in srgb, #0ea5e9 16%, var(--muted));
+  color: #0369a1;
+}
+
+.dark .status--ready {
+  background: color-mix(in srgb, #38bdf8 20%, var(--muted));
+  color: #7dd3fc;
+}
+
 .status--recording {
   background: var(--recording-bg);
   color: var(--recording-fg);
@@ -510,6 +520,70 @@ button:hover:not(:disabled) {
 
 .pip-drag-handle[hidden] {
   display: none;
+}
+
+.video-placeholder {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #94a3b8;
+  font-size: 14px;
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.video-placeholder[hidden] {
+  display: none;
+}
+
+.countdown-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 6, 23, 0.56);
+  backdrop-filter: blur(3px);
+  pointer-events: none;
+}
+
+.countdown-overlay[hidden] {
+  display: none;
+}
+
+.countdown-overlay__number {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.86);
+  border: 3px solid var(--primary);
+  color: #f8fafc;
+  font-family: var(--font-mono);
+  font-size: 52px;
+  font-weight: 800;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  animation: countdownPop 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes countdownPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
 }
 
 .mic-meter {

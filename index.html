@@ -14,6 +14,7 @@
           <div class="hero__title">
             <p class="eyebrow">Grabador web</p>
             <h1>Grabador Estudio</h1>
+            <p class="subtitle">Captura pantalla, cámara y micrófono.</p>
           </div>
           <button
             id="themeToggleBtn"
@@ -151,6 +152,9 @@
 
           <div class="video-stack">
             <video id="preview" autoplay muted playsinline></video>
+            <p id="previewPlaceholder" class="video-placeholder">
+              Selecciona una pantalla para previsualizar el encuadre antes de grabar.
+            </p>
             <div
               id="pipDragHandle"
               class="pip-drag-handle"
@@ -158,11 +162,17 @@
               aria-hidden="true"
               title="Arrastra para mover la cámara"
             ></div>
+            <div id="countdownOverlay" class="countdown-overlay" hidden aria-live="assertive">
+              <span id="countdownValue" class="countdown-overlay__number">3</span>
+            </div>
           </div>
 
           <div class="studio-bar">
             <div class="controls">
-              <button id="startBtn" class="primary" type="button">Iniciar</button>
+              <button id="selectScreenBtn" class="primary" type="button">
+                Seleccionar pantalla
+              </button>
+              <button id="startBtn" type="button" disabled>Iniciar grabación</button>
               <button id="pauseBtn" type="button" disabled>Pausar</button>
               <button
                 id="muteMicBtn"
@@ -211,6 +221,9 @@
                 </svg>
               </button>
               <button id="stopBtn" class="danger" type="button" disabled>Detener</button>
+              <button id="releaseScreenBtn" class="ghost" type="button" hidden>
+                Quitar pantalla
+              </button>
             </div>
 
             <div id="micMeter" class="mic-meter" hidden>

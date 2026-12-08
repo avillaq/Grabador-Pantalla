@@ -18,22 +18,27 @@ const ui = {
   quality: document.getElementById("quality"),
   qualityNotice: document.getElementById("qualityNotice"),
   fileName: document.getElementById("fileName"),
+  selectScreenBtn: document.getElementById("selectScreenBtn"),
   startBtn: document.getElementById("startBtn"),
   pauseBtn: document.getElementById("pauseBtn"),
   muteMicBtn: document.getElementById("muteMicBtn"),
   stopBtn: document.getElementById("stopBtn"),
+  releaseScreenBtn: document.getElementById("releaseScreenBtn"),
   timer: document.getElementById("timer"),
   status: document.getElementById("status"),
   error: document.getElementById("error"),
   preview: document.getElementById("preview"),
+  previewPlaceholder: document.getElementById("previewPlaceholder"),
   pipDragHandle: document.getElementById("pipDragHandle"),
+  countdownOverlay: document.getElementById("countdownOverlay"),
+  countdownValue: document.getElementById("countdownValue"),
   previewPipHint: document.getElementById("previewPipHint"),
   micMeter: document.getElementById("micMeter"),
   micMeterBar: document.getElementById("micMeterBar"),
 };
 
-const statusClasses = ["status--idle", "status--recording", "status--paused"];
-let configLocked = false;
+const statusClasses = ["status--idle", "status--ready", "status--recording", "status--paused"];
+let configLockMode = false; // false | "sources" | true
 let lastMicPercent = -1;
 let lastMicHot = false;
 
@@ -68,6 +73,28 @@ function setTimer(ms) {
 
 function setPreviewStream(stream) {
   ui.preview.srcObject = stream || null;
+  if (ui.previewPlaceholder) {
+    ui.previewPlaceholder.hidden = Boolean(stream);
+  }
+}
+
+function setPreviewPlaceholderText(text) {
+  if (ui.previewPlaceholder) {
+    ui.previewPlaceholder.textContent = text;
+  }
+}
+
+function setCountdown(value) {
+  if (!ui.countdownOverlay || !ui.countdownValue) return;
+  if (value === null || value === undefined || value === "") {
+    ui.countdownOverlay.hidden = true;
+    return;
+  }
+  ui.countdownValue.textContent = String(value);
+  ui.countdownOverlay.hidden = false;
+  ui.countdownValue.style.animation = "none";
+  void ui.countdownValue.offsetWidth;
+  ui.countdownValue.style.animation = "";
 }
 
 function setMicMeterVisible(isVisible) {
@@ -144,11 +171,52 @@ function getSettings() {
   };
 }
 
-function setControlsState({ isRecording, isPaused, canPause, canStop, canStart = !isRecording }) {
+function setControlsState({
+  showSelectScreen = false,
+  selectScreenLabel = "Seleccionar pantalla",
+  selectScreenPrimary = true,
+  canSelectScreen = false,
+  canStart = false,
+  startLabel = "Iniciar grabación",
+  startPrimary = true,
+  startTitle = "",
+  isPaused = false,
+  canPause = false,
+  canStop = false,
+  stopLabel = "Detener",
+  stopVariant = "danger",
+  showReleaseScreen = false,
+  canReleaseScreen = false,
+}) {
+  if (ui.selectScreenBtn) {
+    ui.selectScreenBtn.hidden = !showSelectScreen;
+    ui.selectScreenBtn.textContent = selectScreenLabel;
+    ui.selectScreenBtn.disabled = !canSelectScreen;
+    ui.selectScreenBtn.classList.toggle("primary", selectScreenPrimary);
+    ui.selectScreenBtn.classList.toggle("ghost", !selectScreenPrimary);
+  }
+
   ui.startBtn.disabled = !canStart;
+  ui.startBtn.textContent = startLabel;
+  ui.startBtn.classList.toggle("primary", startPrimary);
+  if (startTitle) {
+    ui.startBtn.setAttribute("title", startTitle);
+  } else {
+    ui.startBtn.removeAttribute("title");
+  }
+
   ui.pauseBtn.disabled = !canPause;
   ui.pauseBtn.textContent = isPaused ? "Reanudar" : "Pausar";
+
   ui.stopBtn.disabled = !canStop;
+  ui.stopBtn.textContent = stopLabel;
+  ui.stopBtn.classList.toggle("danger", stopVariant === "danger");
+  ui.stopBtn.classList.toggle("ghost", stopVariant === "ghost");
+
+  if (ui.releaseScreenBtn) {
+    ui.releaseScreenBtn.hidden = !showReleaseScreen;
+    ui.releaseScreenBtn.disabled = !canReleaseScreen;
+  }
 }
 
 function setMuteButtonState({ visible, muted, disabled = false }) {
@@ -162,16 +230,20 @@ function setMuteButtonState({ visible, muted, disabled = false }) {
 }
 
 function syncDisabledStates() {
-  ui.mode.disabled = configLocked;
-  ui.format.disabled = configLocked;
-  ui.quality.disabled = configLocked;
-  ui.fileName.disabled = configLocked;
-  ui.refreshDevicesBtn.disabled = configLocked;
+  const sourcesLocked = configLockMode === true || configLockMode === "sources";
+  const outputLocked = configLockMode === true;
 
-  ui.cameraSelect.disabled = configLocked || !availability.cameraEnabled || !availability.hasCameras;
-  ui.micSelect.disabled = configLocked || !availability.micEnabled || !availability.hasMics;
+  ui.mode.disabled = sourcesLocked;
+  ui.quality.disabled = sourcesLocked;
+  ui.refreshDevicesBtn.disabled = sourcesLocked;
 
-  // PIP se puede ajustar en vivo durante la grabación
+  ui.format.disabled = outputLocked;
+  ui.fileName.disabled = outputLocked;
+
+  ui.cameraSelect.disabled = sourcesLocked || !availability.cameraEnabled || !availability.hasCameras;
+  ui.micSelect.disabled = sourcesLocked || !availability.micEnabled || !availability.hasMics;
+
+  // PIP se puede ajustar en vista previa y en vivo durante la grabación
   ui.pipPosition.disabled = !availability.pipEnabled;
   ui.pipSize.disabled = !availability.pipEnabled;
   if (ui.pipShape) ui.pipShape.disabled = !availability.pipEnabled;
@@ -197,8 +269,8 @@ function setPipControlsEnabled(isEnabled) {
   syncDisabledStates();
 }
 
-function setConfigLocked(isLocked) {
-  configLocked = isLocked;
+function setConfigLocked(lockMode) {
+  configLockMode = lockMode;
   syncDisabledStates();
 }
 
@@ -209,6 +281,8 @@ export {
   setQualityNotice,
   setTimer,
   setPreviewStream,
+  setPreviewPlaceholderText,
+  setCountdown,
   setMicMeterVisible,
   setMicMeterLevel,
   setTheme,

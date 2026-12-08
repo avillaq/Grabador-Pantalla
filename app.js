@@ -5,6 +5,8 @@ import {
   setQualityNotice,
   setTimer,
   setPreviewStream,
+  setPreviewPlaceholderText,
+  setCountdown,
   setMicMeterVisible,
   setMicMeterLevel,
   setTheme,
@@ -89,7 +91,10 @@ const MODE = {
   CAM: "cam",
 };
 
-let appState = "idle"; // idle | preparing | recording | paused | finalizing
+let appState = "idle"; // idle | preparing | ready | countdown | starting | recording | paused | finalizing
+let countdownSessionId = 0;
+let countdownTimerId = null;
+let countdownResolver = null;
 let recorder = null;
 let compositeController = null;
 let audioMix = null;
@@ -222,12 +227,134 @@ function updateQualityNotice() {
   );
 }
 
+function syncControlsForState() {
+  const { mode } = getSettings();
+  const screenMode = isScreenMode(mode);
+
+  if (appState === "idle") {
+    setControlsState({
+      showSelectScreen: screenMode,
+      selectScreenLabel: "Seleccionar pantalla",
+      selectScreenPrimary: true,
+      canSelectScreen: true,
+      canStart: !screenMode,
+      startLabel: "Iniciar grabación",
+      startPrimary: !screenMode,
+      startTitle: screenMode ? "Primero selecciona una pantalla para previsualizar" : "",
+      isPaused: false,
+      canPause: false,
+      canStop: false,
+      stopLabel: "Detener",
+      stopVariant: "danger",
+      showReleaseScreen: false,
+      canReleaseScreen: false,
+    });
+    return;
+  }
+
+  if (appState === "preparing") {
+    setControlsState({
+      showSelectScreen: screenMode,
+      selectScreenLabel: isStreamLive(screenStream) ? "Cambiar pantalla" : "Seleccionar pantalla",
+      selectScreenPrimary: !isStreamLive(screenStream),
+      canSelectScreen: false,
+      canStart: false,
+      startLabel: "Iniciar grabación",
+      startPrimary: false,
+      isPaused: false,
+      canPause: false,
+      canStop: false,
+      stopLabel: "Detener",
+      stopVariant: "danger",
+      showReleaseScreen: false,
+      canReleaseScreen: false,
+    });
+    return;
+  }
+
+  if (appState === "ready") {
+    setControlsState({
+      showSelectScreen: true,
+      selectScreenLabel: "Cambiar pantalla",
+      selectScreenPrimary: false,
+      canSelectScreen: true,
+      canStart: true,
+      startLabel: "Iniciar grabación",
+      startPrimary: true,
+      isPaused: false,
+      canPause: false,
+      canStop: false,
+      stopLabel: "Detener",
+      stopVariant: "danger",
+      showReleaseScreen: true,
+      canReleaseScreen: true,
+    });
+    return;
+  }
+
+  if (appState === "countdown") {
+    setControlsState({
+      showSelectScreen: false,
+      canSelectScreen: false,
+      canStart: false,
+      startLabel: "Iniciando...",
+      startPrimary: true,
+      isPaused: false,
+      canPause: false,
+      canStop: true,
+      stopLabel: "Cancelar",
+      stopVariant: "ghost",
+      showReleaseScreen: false,
+      canReleaseScreen: false,
+    });
+    return;
+  }
+
+  if (appState === "recording" || appState === "paused") {
+    setControlsState({
+      showSelectScreen: false,
+      canSelectScreen: false,
+      canStart: false,
+      startLabel: "Iniciar grabación",
+      startPrimary: false,
+      isPaused: appState === "paused",
+      canPause: true,
+      canStop: true,
+      stopLabel: "Detener",
+      stopVariant: "danger",
+      showReleaseScreen: false,
+      canReleaseScreen: false,
+    });
+    return;
+  }
+
+  setControlsState({
+    showSelectScreen: false,
+    canSelectScreen: false,
+    canStart: false,
+    startLabel: "Iniciar grabación",
+    startPrimary: false,
+    isPaused: false,
+    canPause: false,
+    canStop: false,
+    stopLabel: "Detener",
+    stopVariant: "danger",
+    showReleaseScreen: false,
+    canReleaseScreen: false,
+  });
+}
+
 function updateInputAvailability(deviceCounts = {}) {
   const { mode } = getSettings();
   if (!needsMic(mode)) {
     setMicMeterVisible(false);
     setMicMeterLevel(0);
   }
+  setPreviewPlaceholderText(
+    isScreenMode(mode)
+      ? "Selecciona una pantalla para previsualizar el encuadre antes de grabar."
+      : "Concede permiso de cámara para ver la vista previa."
+  );
   setDeviceControlsState({
     cameraEnabled: needsCamera(mode),
     micEnabled: needsMic(mode),
@@ -238,6 +365,9 @@ function updateInputAvailability(deviceCounts = {}) {
   setPipControlsEnabled(pipActive);
   if (ui.previewPipHint) {
     ui.previewPipHint.hidden = !pipActive;
+  }
+  if (appState === "idle") {
+    syncControlsForState();
   }
   syncPipDragHandle();
 }
@@ -580,14 +710,88 @@ function cleanupStreams() {
   setPreviewStream(null);
 }
 
+function clearCountdownState() {
+  countdownSessionId += 1;
+  if (countdownTimerId !== null) {
+    window.clearTimeout(countdownTimerId);
+    countdownTimerId = null;
+  }
+  setCountdown(null);
+  if (countdownResolver) {
+    const resolve = countdownResolver;
+    countdownResolver = null;
+    resolve(false);
+  }
+}
+
+function runCountdown(seconds = 3) {
+  clearCountdownState();
+  const sessionId = countdownSessionId;
+  appState = "countdown";
+  setConfigLocked(true);
+  syncControlsForState();
+  syncPipDragHandle();
+
+  return new Promise((resolve) => {
+    countdownResolver = resolve;
+    let remaining = seconds;
+
+    const tick = () => {
+      if (sessionId !== countdownSessionId || appState !== "countdown") {
+        if (countdownResolver === resolve) {
+          countdownResolver = null;
+          resolve(false);
+        }
+        return;
+      }
+
+      if (remaining <= 0) {
+        countdownTimerId = null;
+        setCountdown(null);
+        countdownResolver = null;
+        resolve(true);
+        return;
+      }
+
+      setCountdown(remaining);
+      setStatus(`Iniciando en ${remaining}...`, "paused");
+      remaining -= 1;
+      countdownTimerId = window.setTimeout(tick, 1000);
+    };
+
+    tick();
+  });
+}
+
+function cancelActiveCountdown() {
+  if (appState !== "countdown") return;
+  clearCountdownState();
+}
+
+function releasePreparedCapture(statusText = "Listo", errorMessage = "") {
+  clearCountdownState();
+  cleanupStreams();
+  if (errorMessage) {
+    setError(errorMessage);
+  }
+  restoreToIdle(statusText);
+  syncDevicesAndPreview({ clearError: !errorMessage });
+}
+
 function bindTrackEnded(stream) {
   if (!stream) return;
   stream.getTracks().forEach((track) => {
     track.addEventListener(
       "ended",
       () => {
+        const isCurrent =
+          stream === screenStream || stream === cameraStream || stream === micStream;
+        if (!isCurrent) return;
+
         if (appState === "recording" || appState === "paused") {
           stopRecording(true);
+        } else if (appState === "ready" || appState === "countdown") {
+          releasePreparedCapture("Listo", "Se detuvo la captura compartida.");
         }
       },
       { once: true }
@@ -595,23 +799,26 @@ function bindTrackEnded(stream) {
   });
 }
 
-async function buildStreams(settings) {
+async function composeAndAttachPreview(settings, { preserveMute = false } = {}) {
   const quality = QUALITY_PRESETS[settings.quality] || QUALITY_PRESETS.medium;
   const screenNeeded = isScreenMode(settings.mode);
   const cameraNeeded = needsCamera(settings.mode);
   const micNeeded = needsMic(settings.mode);
 
-  if (screenNeeded) {
-    screenStream = await getDisplayStream({
-      width: quality.width,
-      height: quality.height,
-      fps: quality.fps,
-      withAudio: true,
-    });
-    bindTrackEnded(screenStream);
+  if (compositeController) {
+    compositeController.stop();
+    compositeController = null;
   }
+  stopStreamTracks(finalStream);
+  finalStream = null;
 
-  if (cameraNeeded) {
+  stopMicMeter();
+  if (audioMix?.context) {
+    audioMix.context.close().catch(() => {});
+  }
+  audioMix = null;
+
+  if (cameraNeeded && !isStreamLive(cameraStream)) {
     const cameraQuality = resolveCameraCaptureQuality(quality, { withScreen: screenNeeded });
     cameraStream = await getCameraStream({
       deviceId: settings.cameraId || undefined,
@@ -622,7 +829,7 @@ async function buildStreams(settings) {
     bindTrackEnded(cameraStream);
   }
 
-  if (micNeeded) {
+  if (micNeeded && !isStreamLive(micStream)) {
     micStream = await getMicStream({
       deviceId: settings.micId || undefined,
     });
@@ -630,7 +837,6 @@ async function buildStreams(settings) {
   }
 
   let baseStream = null;
-
   if (screenNeeded && cameraNeeded) {
     compositeController = await createCompositeStream({
       screenStream,
@@ -652,6 +858,11 @@ async function buildStreams(settings) {
   }
 
   audioMix = await mixAudioTracks({ screenStream, micStream });
+  if (!preserveMute) {
+    isMicMuted = false;
+  } else if (audioMix && isMicMuted) {
+    audioMix.setMicMuted(true);
+  }
 
   if (baseStream && audioMix.track) {
     finalStream = new MediaStream([...baseStream.getVideoTracks(), audioMix.track]);
@@ -661,10 +872,27 @@ async function buildStreams(settings) {
     throw new Error("No se pudo construir la captura.");
   }
 
-  return { stream: finalStream, quality };
+  setPreviewStream(finalStream);
+
+  const hasMic = micNeeded && Boolean(micStream);
+  if (hasMic) {
+    await startMicMeter({
+      stream: micStream,
+      context: audioMix?.context || null,
+      sourceNode: audioMix?.micTapNode || null,
+      analyser: audioMix?.micAnalyser || null,
+    });
+    setMuteButtonState({ visible: true, muted: isMicMuted, disabled: false });
+  } else {
+    stopMicMeter();
+    setMuteButtonState({ visible: false, muted: false, disabled: true });
+  }
+
+  return { stream: finalStream, quality, hasMic };
 }
 
 function restoreToIdle(statusText = "Listo", { resetTimer = true } = {}) {
+  clearCountdownState();
   appState = "idle";
   recorder = null;
   wakeLock.release();
@@ -673,13 +901,7 @@ function restoreToIdle(statusText = "Listo", { resetTimer = true } = {}) {
     setTimer(0);
   }
   setConfigLocked(false);
-  setControlsState({
-    isRecording: false,
-    isPaused: false,
-    canPause: false,
-    canStop: false,
-    canStart: true,
-  });
+  syncControlsForState();
   setMuteButtonState({ visible: false, muted: false, disabled: true });
   setStatus(statusText, "idle");
   syncPipDragHandle();
@@ -689,6 +911,7 @@ function restoreToIdle(statusText = "Listo", { resetTimer = true } = {}) {
 function handleFatalRecorderError(error) {
   if (appState === "idle") return;
   console.error("Error durante la grabación:", error);
+  clearCountdownState();
   setError(error?.message || "Ocurrió un error durante la grabación.");
   stopTimer();
   cleanupStreams();
@@ -708,92 +931,195 @@ function downloadRecording(blob, fileName, format) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-async function startRecording() {
-  if (appState !== "idle") return;
+async function prepareScreenCapture() {
+  if (appState !== "idle" && appState !== "ready") return;
 
   const settings = getSettings();
-  if (isScreenMode(settings.mode) && !navigator.mediaDevices?.getDisplayMedia) {
+  if (!isScreenMode(settings.mode)) return;
+  if (!navigator.mediaDevices?.getDisplayMedia) {
     setError("Este navegador no soporta grabación de pantalla.");
     return;
   }
 
+  const wasReady = appState === "ready" && isStreamLive(screenStream);
   setError("");
-  elapsedMs = 0;
-  setTimer(0);
-  stopIdlePreview();
-  setConfigLocked(true);
+
+  if (!wasReady) {
+    elapsedMs = 0;
+    setTimer(0);
+    stopIdlePreview();
+  }
 
   appState = "preparing";
-  setStatus("Preparando...", "idle");
-  setControlsState({
-    isRecording: true,
-    isPaused: false,
-    canPause: false,
-    canStop: false,
-    canStart: false,
-  });
+  setConfigLocked("sources");
+  setStatus(wasReady ? "Cambiando pantalla..." : "Seleccionando pantalla...", "idle");
+  syncControlsForState();
+  syncPipDragHandle();
 
-  let createdRecorder = null;
+  const quality = QUALITY_PRESETS[settings.quality] || QUALITY_PRESETS.medium;
+  let nextScreenStream = null;
 
   try {
-    const { stream, quality } = await buildStreams(settings);
+    nextScreenStream = await getDisplayStream({
+      width: quality.width,
+      height: quality.height,
+      fps: quality.fps,
+      withAudio: true,
+    });
+  } catch (error) {
+    if (wasReady && isStreamLive(screenStream)) {
+      appState = "ready";
+      setStatus("Pantalla lista", "ready");
+      setConfigLocked("sources");
+      syncControlsForState();
+      syncPipDragHandle();
+      return;
+    }
+
+    cleanupStreams();
+    const isCancel = error?.name === "NotAllowedError";
+    setError(
+      isCancel
+        ? "Selección de pantalla cancelada o permiso denegado."
+        : error?.message || "No se pudo capturar la pantalla."
+    );
+    restoreToIdle("Listo");
+    syncDevicesAndPreview({ clearError: false });
+    return;
+  }
+
+  if (appState !== "preparing") {
+    stopStreamTracks(nextScreenStream);
+    return;
+  }
+
+  const previousScreenStream = screenStream;
+  screenStream = nextScreenStream;
+  bindTrackEnded(screenStream);
+  if (previousScreenStream && previousScreenStream !== screenStream) {
+    stopStreamTracks(previousScreenStream);
+  }
+
+  try {
+    const { stream } = await composeAndAttachPreview(settings, { preserveMute: wasReady });
     if (appState !== "preparing") {
       cleanupStreams();
       return;
     }
 
     if (stream.getVideoTracks().every((t) => t.readyState === "ended")) {
+      throw new Error("La fuente de video se detuvo antes de iniciar la vista previa.");
+    }
+
+    appState = "ready";
+    setConfigLocked("sources");
+    setStatus("Pantalla lista", "ready");
+    syncControlsForState();
+    syncPipDragHandle();
+  } catch (error) {
+    console.error("No se pudo preparar la vista previa:", error);
+    cleanupStreams();
+    setError(error?.message || "No se pudo preparar la vista previa.");
+    restoreToIdle("Listo");
+    syncDevicesAndPreview({ clearError: false });
+  }
+}
+
+async function startRecording() {
+  if (appState !== "idle" && appState !== "ready") return;
+
+  const settings = getSettings();
+  const screenMode = isScreenMode(settings.mode);
+  if (screenMode && (appState !== "ready" || !isStreamLive(screenStream))) {
+    setError("Primero selecciona una pantalla para previsualizar.");
+    return;
+  }
+
+  setError("");
+  elapsedMs = 0;
+  setTimer(0);
+
+  let createdRecorder = null;
+
+  try {
+    if (!screenMode) {
+      stopIdlePreview();
+      appState = "preparing";
+      setConfigLocked(true);
+      setStatus("Preparando...", "idle");
+      syncControlsForState();
+
+      const { stream } = await composeAndAttachPreview(settings);
+      if (appState !== "preparing") {
+        cleanupStreams();
+        return;
+      }
+      if (stream.getVideoTracks().every((t) => t.readyState === "ended")) {
+        throw new Error("La fuente de video se detuvo antes de iniciar la grabación.");
+      }
+    }
+
+    if (audioMix?.context?.state === "suspended") {
+      await audioMix.context.resume().catch(() => {});
+    }
+
+    const countdownCompleted = await runCountdown(3);
+    if (!countdownCompleted || appState !== "countdown") {
+      if (appState === "countdown") {
+        if (screenMode && isStreamLive(screenStream)) {
+          appState = "ready";
+          setConfigLocked("sources");
+          setStatus("Pantalla lista", "ready");
+          syncControlsForState();
+          syncPipDragHandle();
+        } else {
+          cleanupStreams();
+          restoreToIdle("Listo");
+          syncDevicesAndPreview();
+        }
+      }
+      return;
+    }
+
+    if (!finalStream || finalStream.getVideoTracks().every((t) => t.readyState === "ended")) {
       throw new Error("La fuente de video se detuvo antes de iniciar la grabación.");
     }
 
-    setPreviewStream(stream);
+    appState = "starting";
+    setStatus("Iniciando...", "idle");
+    syncControlsForState();
 
-    const hasMic = needsMic(settings.mode) && Boolean(micStream);
-    if (hasMic) {
-      await startMicMeter({
-        stream: micStream,
-        context: audioMix?.context || null,
-        sourceNode: audioMix?.micTapNode || null,
-        analyser: audioMix?.micAnalyser || null,
-      });
-    } else {
-      stopMicMeter();
-    }
-
-    createdRecorder = await createRecorder(stream, quality, {
+    const quality = QUALITY_PRESETS[settings.quality] || QUALITY_PRESETS.medium;
+    createdRecorder = await createRecorder(finalStream, quality, {
       format: settings.format,
       onError: handleFatalRecorderError,
     });
 
-    if (stream.getVideoTracks().every((t) => t.readyState === "ended")) {
+    if (appState !== "starting") {
+      await createdRecorder.stop().catch(() => {});
+      return;
+    }
+
+    if (finalStream.getVideoTracks().every((t) => t.readyState === "ended")) {
       await createdRecorder.stop().catch(() => {});
       throw new Error("La fuente de video se detuvo antes de iniciar la grabación.");
     }
 
+    const hasMic = needsMic(settings.mode) && Boolean(micStream);
     recorder = createdRecorder;
     recorder.start();
     appState = "recording";
     wakeLock.sync();
     startTimer();
     setStatus("Grabando", "recording");
-    setControlsState({
-      isRecording: true,
-      isPaused: false,
-      canPause: true,
-      canStop: true,
-      canStart: false,
-    });
-    setMuteButtonState({ visible: hasMic, muted: false, disabled: false });
+    syncControlsForState();
+    setMuteButtonState({ visible: hasMic, muted: isMicMuted, disabled: false });
     syncPipDragHandle();
   } catch (error) {
     console.error("No se pudo iniciar la grabación:", error);
+    clearCountdownState();
     cleanupStreams();
-    const isCancel = error?.name === "NotAllowedError" && isScreenMode(settings.mode);
-    setError(
-      isCancel
-        ? "Selección de pantalla cancelada o permiso denegado."
-        : error?.message || "No se pudo iniciar la grabación."
-    );
+    setError(error?.message || "No se pudo iniciar la grabación.");
     restoreToIdle("Listo");
     syncDevicesAndPreview({ clearError: false });
   }
@@ -809,13 +1135,7 @@ async function stopRecording(fromEnded = false) {
   wakeLock.release();
   stopTimer();
   setStatus("Procesando...", "idle");
-  setControlsState({
-    isRecording: true,
-    isPaused: false,
-    canPause: false,
-    canStop: false,
-    canStart: false,
-  });
+  syncControlsForState();
   setMuteButtonState({ visible: false, muted: false, disabled: true });
 
   const activeRecorder = recorder;
@@ -849,13 +1169,7 @@ function togglePause() {
     wakeLock.release();
     stopTimer();
     setStatus("En pausa", "paused");
-    setControlsState({
-      isRecording: true,
-      isPaused: true,
-      canPause: true,
-      canStop: true,
-      canStart: false,
-    });
+    syncControlsForState();
   } else if (appState === "paused") {
     compositeController?.resume?.();
     recorder.resume();
@@ -863,13 +1177,7 @@ function togglePause() {
     wakeLock.sync();
     startTimer();
     setStatus("Grabando", "recording");
-    setControlsState({
-      isRecording: true,
-      isPaused: false,
-      canPause: true,
-      canStop: true,
-      canStart: false,
-    });
+    syncControlsForState();
   }
 }
 
@@ -912,7 +1220,7 @@ function syncPipDragHandle() {
 
   const canDrag =
     Boolean(compositeController) &&
-    (appState === "recording" || appState === "paused" || appState === "preparing") &&
+    (appState === "ready" || appState === "recording" || appState === "paused") &&
     needsPip(getSettings().mode);
   if (!canDrag) {
     handle.hidden = true;
@@ -1088,8 +1396,16 @@ function init() {
     syncDevicesAndPreview({ forceError: true, forceRestart: true });
   });
 
+  ui.selectScreenBtn?.addEventListener("click", prepareScreenCapture);
+  ui.releaseScreenBtn?.addEventListener("click", () => releasePreparedCapture("Listo"));
   ui.startBtn.addEventListener("click", startRecording);
-  ui.stopBtn.addEventListener("click", () => stopRecording(false));
+  ui.stopBtn.addEventListener("click", () => {
+    if (appState === "countdown") {
+      cancelActiveCountdown();
+      return;
+    }
+    stopRecording(false);
+  });
   ui.pauseBtn.addEventListener("click", togglePause);
   ui.muteMicBtn.addEventListener("click", toggleMicMute);
   bindPipDragHandle();
