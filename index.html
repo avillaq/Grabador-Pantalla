@@ -37,7 +37,7 @@
           <div class="field">
             <label for="mode">Modo</label>
             <select id="mode">
-              <option value="screen">Pantalla</option>
+              <option value="screen">Solo pantalla</option>
               <option value="screen_mic">Pantalla + micrófono</option>
               <option value="screen_cam">Pantalla + cámara</option>
               <option value="screen_cam_mic">Pantalla + cámara + micrófono</option>
@@ -56,14 +56,14 @@
           <div id="pipControls" class="pip-controls is-collapsed">
             <div class="field-row">
               <div class="field">
-                <label for="pipPosition">Diseño / posición</label>
+                <label for="pipPosition">Diseño de cámara</label>
                 <select id="pipPosition">
                   <option value="bottom-right" selected>Abajo derecha</option>
                   <option value="bottom-left">Abajo izquierda</option>
                   <option value="top-right">Arriba derecha</option>
                   <option value="top-left">Arriba izquierda</option>
                   <option value="custom">Libre (arrastrable)</option>
-                  <option value="split">Lateral (Split)</option>
+                  <option value="split">Lateral (lado a lado)</option>
                 </select>
               </div>
 
@@ -122,9 +122,9 @@
               <select id="quality">
                 <option value="low">Baja · 720p · 24 fps</option>
                 <option value="medium" selected>Media · 1080p · 30 fps</option>
-                <option value="high">Alta · 1080p · 60 fps</option>
-                <option value="qhd">2K · 1440p · 30 fps</option>
-                <option value="uhd">4K · 2160p · 30 fps</option>
+                <option value="high">Alta fluida · 1080p · 60 fps</option>
+                <option value="qhd">Muy alta (2K) · 1440p · 30 fps</option>
+                <option value="uhd">Ultra (4K) · 2160p · 30 fps</option>
               </select>
             </div>
           </div>
