@@ -1,6 +1,7 @@
 import * as Mp4Muxer from "../vendor/mp4-muxer.mjs";
 import * as WebmMuxer from "../vendor/webm-muxer.mjs";
 import { computeEvenDimensions } from "./utils.js";
+import { fixWebmDuration } from "./webmFixer.js";
 
 const VIDEO_CODEC_CANDIDATES = {
   mp4: [
@@ -876,6 +877,9 @@ function createMediaRecorderFallback({ stream, quality, format, onError }) {
   const actualMime = recorder.mimeType || picked.mimeType || `video/${picked.format}`;
   const actualFormat = actualMime.includes("mp4") ? "mp4" : "webm";
   const chunks = [];
+  let startMs = 0;
+  let pauseStartMs = 0;
+  let pausedTotalMs = 0;
 
   recorder.ondataavailable = (event) => {
     if (event.data && event.data.size > 0) {
@@ -896,13 +900,25 @@ function createMediaRecorderFallback({ stream, quality, format, onError }) {
       return recorder.state;
     },
     start() {
+      startMs = performance.now();
+      pauseStartMs = 0;
+      pausedTotalMs = 0;
       recorder.start(500);
     },
     pause() {
-      if (recorder.state === "recording") recorder.pause();
+      if (recorder.state === "recording") {
+        pauseStartMs = performance.now();
+        recorder.pause();
+      }
     },
     resume() {
-      if (recorder.state === "paused") recorder.resume();
+      if (recorder.state === "paused") {
+        if (pauseStartMs > 0) {
+          pausedTotalMs += Math.max(0, performance.now() - pauseStartMs);
+          pauseStartMs = 0;
+        }
+        recorder.resume();
+      }
     },
     stop() {
       return new Promise((resolve) => {
@@ -910,8 +926,13 @@ function createMediaRecorderFallback({ stream, quality, format, onError }) {
           resolve(null);
           return;
         }
-        recorder.onstop = () => {
-          const blob = new Blob(chunks, { type: actualMime });
+        const stopRefMs = pauseStartMs > 0 ? pauseStartMs : performance.now();
+        const durationMs = startMs > 0 ? Math.max(0, Math.round(stopRefMs - startMs - pausedTotalMs)) : 0;
+        recorder.onstop = async () => {
+          let blob = new Blob(chunks, { type: actualMime });
+          if (actualFormat === "webm" && durationMs > 0) {
+            blob = await fixWebmDuration(blob, durationMs);
+          }
           resolve({
             blob,
             mimeType: actualMime,

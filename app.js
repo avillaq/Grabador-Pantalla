@@ -20,11 +20,13 @@ import {
   getCameraStream,
   getMicStream,
   mixAudioTracks,
+  startAudioWorkletMeter,
   createCompositeStream,
   stopStreamTracks,
 } from "./modules/media.js";
 import { createRecorder } from "./modules/recorder.js";
-import { sanitizeFileName } from "./modules/utils.js";
+import { createWakeLockController } from "./modules/wakeLock.js";
+import { computeFitRect, normalizePipPosition, sanitizeFileName } from "./modules/utils.js";
 
 const PREFS_KEY = "grabador_pantalla_prefs_v2";
 
@@ -87,9 +89,15 @@ let idleMicStream = null;
 let idleCameraKey = "";
 let idleMicKey = "";
 let meterAudioContext = null;
+let meterWorkletHandle = null;
 let meterRafId = null;
 let meterSessionId = 0;
 let previewRequestId = 0;
+let pipCustomPos = null;
+
+const wakeLock = createWakeLockController({
+  isActive: () => appState === "recording",
+});
 
 function isScreenMode(mode) {
   return [MODE.SCREEN, MODE.SCREEN_MIC, MODE.SCREEN_CAM, MODE.SCREEN_CAM_MIC].includes(mode);
@@ -133,7 +141,9 @@ function savePreferences() {
         quality: settings.quality,
         pipPosition: settings.pipPosition,
         pipSize: settings.pipSize,
+        pipShape: settings.pipShape,
         pipMirror: settings.pipMirror,
+        pipCustomPos,
         cameraId: settings.cameraId,
         micId: settings.micId,
       })
@@ -164,8 +174,21 @@ function applySavedPreferences() {
   if (prefs.pipSize && [...ui.pipSize.options].some((o) => o.value === prefs.pipSize)) {
     ui.pipSize.value = prefs.pipSize;
   }
+  if (ui.pipShape && prefs.pipShape && [...ui.pipShape.options].some((o) => o.value === prefs.pipShape)) {
+    ui.pipShape.value = prefs.pipShape;
+  }
   if (typeof prefs.pipMirror === "boolean") {
     ui.pipMirror.checked = prefs.pipMirror;
+  }
+  if (
+    prefs.pipCustomPos &&
+    Number.isFinite(Number(prefs.pipCustomPos.x)) &&
+    Number.isFinite(Number(prefs.pipCustomPos.y))
+  ) {
+    pipCustomPos = {
+      x: Math.min(1, Math.max(0, Number(prefs.pipCustomPos.x))),
+      y: Math.min(1, Math.max(0, Number(prefs.pipCustomPos.y))),
+    };
   }
   return prefs;
 }
@@ -182,11 +205,20 @@ function updateInputAvailability(deviceCounts = {}) {
     hasCameras: deviceCounts.hasCameras,
     hasMics: deviceCounts.hasMics,
   });
-  setPipControlsEnabled(needsPip(mode));
+  const pipActive = needsPip(mode);
+  setPipControlsEnabled(pipActive);
+  if (ui.previewPipHint) {
+    ui.previewPipHint.hidden = !pipActive;
+  }
+  syncPipDragHandle();
 }
 
 function stopMicMeter() {
   meterSessionId += 1;
+  if (meterWorkletHandle) {
+    meterWorkletHandle.stop();
+    meterWorkletHandle = null;
+  }
   if (meterRafId) {
     cancelAnimationFrame(meterRafId);
     meterRafId = null;
@@ -220,19 +252,55 @@ function stopIdlePreview() {
 }
 
 /**
- * Inicia el vúmetro reutilizando un AnalyserNode existente si está disponible
- * (evita crear un segundo AudioContext durante la grabación) y limita las
- * actualizaciones del DOM a ~22 fps pausando cuando la pestaña está oculta.
+ * Inicia el vúmetro priorizando un AudioWorklet fuera del hilo principal
+ * (reutilizando el AudioContext/nodo de mezcla si ya existe) y cayendo a
+ * AnalyserNode + rAF solo si el navegador no soporta AudioWorklet.
  */
-async function startMicMeter({ stream = null, analyser = null } = {}) {
-  if (!stream && !analyser) return;
+async function startMicMeter({
+  stream = null,
+  context = null,
+  sourceNode = null,
+  analyser = null,
+} = {}) {
+  if (!stream && !sourceNode && !analyser) return;
   stopMicMeter();
   const sessionId = meterSessionId;
 
   try {
+    const workletHandle = await startAudioWorkletMeter({
+      context,
+      sourceNode,
+      stream,
+      intervalMs: 45,
+      onLevel: (level) => {
+        if (sessionId === meterSessionId && !document.hidden) {
+          setMicMeterLevel(level);
+        }
+      },
+    });
+    if (sessionId !== meterSessionId) {
+      workletHandle?.stop();
+      return;
+    }
+    if (workletHandle) {
+      meterWorkletHandle = workletHandle;
+      setMicMeterVisible(true);
+      return;
+    }
+  } catch {
+    // Continuar con fallback AnalyserNode si AudioWorklet falla
+  }
+
+  try {
     let activeAnalyser = analyser;
     if (!activeAnalyser) {
-      const ctx = new AudioContext();
+      const AudioCtx = window.AudioContext || window.webkitAudioContext;
+      let ctx;
+      try {
+        ctx = new AudioCtx({ latencyHint: "playback" });
+      } catch {
+        ctx = new AudioCtx();
+      }
       meterAudioContext = ctx;
       if (ctx.state === "suspended") {
         await ctx.resume();
@@ -537,7 +605,9 @@ async function buildStreams(settings) {
       fps: quality.fps,
       pipScale: PIP_SCALE_MAP[settings.pipSize] || 0.25,
       pipPosition: settings.pipPosition,
+      pipShape: settings.pipShape,
       pipMirror: settings.pipMirror,
+      pipCustomPos,
     });
     baseStream = compositeController.stream;
   } else if (screenNeeded) {
@@ -562,6 +632,7 @@ async function buildStreams(settings) {
 function restoreToIdle(statusText = "Listo", { resetTimer = true } = {}) {
   appState = "idle";
   recorder = null;
+  wakeLock.release();
   if (resetTimer) {
     elapsedMs = 0;
     setTimer(0);
@@ -576,6 +647,7 @@ function restoreToIdle(statusText = "Listo", { resetTimer = true } = {}) {
   });
   setMuteButtonState({ visible: false, muted: false, disabled: true });
   setStatus(statusText, "idle");
+  syncPipDragHandle();
   updateInputAvailability();
 }
 
@@ -645,6 +717,8 @@ async function startRecording() {
     if (hasMic) {
       await startMicMeter({
         stream: micStream,
+        context: audioMix?.context || null,
+        sourceNode: audioMix?.micTapNode || null,
         analyser: audioMix?.micAnalyser || null,
       });
     } else {
@@ -664,6 +738,7 @@ async function startRecording() {
     recorder = createdRecorder;
     recorder.start();
     appState = "recording";
+    wakeLock.sync();
     startTimer();
     setStatus("Grabando", "recording");
     setControlsState({
@@ -674,6 +749,7 @@ async function startRecording() {
       canStart: false,
     });
     setMuteButtonState({ visible: hasMic, muted: false, disabled: false });
+    syncPipDragHandle();
   } catch (error) {
     console.error("No se pudo iniciar la grabación:", error);
     cleanupStreams();
@@ -695,6 +771,7 @@ async function stopRecording(fromEnded = false) {
   }
 
   appState = "finalizing";
+  wakeLock.release();
   stopTimer();
   setStatus("Procesando...", "idle");
   setControlsState({
@@ -734,6 +811,7 @@ function togglePause() {
     recorder.pause();
     compositeController?.pause?.();
     appState = "paused";
+    wakeLock.release();
     stopTimer();
     setStatus("En pausa", "paused");
     setControlsState({
@@ -747,6 +825,7 @@ function togglePause() {
     compositeController?.resume?.();
     recorder.resume();
     appState = "recording";
+    wakeLock.sync();
     startTimer();
     setStatus("Grabando", "recording");
     setControlsState({
@@ -766,15 +845,161 @@ function toggleMicMute() {
   setMuteButtonState({ visible: true, muted: isMicMuted, disabled: false });
 }
 
+function getRenderedPreviewBox() {
+  const video = ui.preview;
+  const stack = video?.parentElement;
+  if (!video || !stack) return null;
+
+  const videoRect = video.getBoundingClientRect();
+  const stackRect = stack.getBoundingClientRect();
+  if (!videoRect.width || !videoRect.height) return null;
+
+  const sourceW = video.videoWidth || compositeController?.getMetrics?.()?.canvasWidth || 16;
+  const sourceH = video.videoHeight || compositeController?.getMetrics?.()?.canvasHeight || 9;
+  const content = computeFitRect(
+    sourceW,
+    sourceH,
+    { x: 0, y: 0, width: videoRect.width, height: videoRect.height },
+    "contain"
+  );
+
+  return {
+    left: videoRect.left - stackRect.left - stack.clientLeft + content.dx,
+    top: videoRect.top - stackRect.top - stack.clientTop + content.dy,
+    width: content.dWidth,
+    height: content.dHeight,
+  };
+}
+
+function syncPipDragHandle() {
+  const handle = ui.pipDragHandle;
+  if (!handle) return;
+
+  const canDrag =
+    Boolean(compositeController) &&
+    (appState === "recording" || appState === "paused" || appState === "preparing") &&
+    needsPip(getSettings().mode);
+  if (!canDrag) {
+    handle.hidden = true;
+    return;
+  }
+
+  const metrics = compositeController.getMetrics?.();
+  if (!metrics?.pipRect) {
+    handle.hidden = true;
+    return;
+  }
+
+  const box = getRenderedPreviewBox();
+  if (!box || box.width <= 0 || box.height <= 0) {
+    handle.hidden = true;
+    return;
+  }
+
+  const scaleX = box.width / metrics.canvasWidth;
+  const scaleY = box.height / metrics.canvasHeight;
+  const pip = metrics.pipRect;
+
+  handle.hidden = false;
+  handle.style.left = `${Math.round(box.left + pip.x * scaleX)}px`;
+  handle.style.top = `${Math.round(box.top + pip.y * scaleY)}px`;
+  handle.style.width = `${Math.max(16, Math.round(pip.width * scaleX))}px`;
+  handle.style.height = `${Math.max(16, Math.round(pip.height * scaleY))}px`;
+  handle.style.borderRadius =
+    metrics.pipShape === "circle"
+      ? "50%"
+      : `${Math.max(4, Math.round((pip.radius || 0) * Math.min(scaleX, scaleY)))}px`;
+}
+
+function bindPipDragHandle() {
+  const handle = ui.pipDragHandle;
+  if (!handle) return;
+
+  let dragState = null;
+
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0 || !compositeController) return;
+    const metrics = compositeController.getMetrics?.();
+    const box = getRenderedPreviewBox();
+    if (!metrics?.pipRect || !box || !box.width || !box.height) return;
+
+    event.preventDefault();
+    handle.setPointerCapture?.(event.pointerId);
+    handle.classList.add("is-dragging");
+    dragState = {
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startPipX: metrics.pipRect.x,
+      startPipY: metrics.pipRect.y,
+    };
+  });
+
+  handle.addEventListener("pointermove", (event) => {
+    if (!dragState || event.pointerId !== dragState.pointerId || !compositeController) return;
+    const metrics = compositeController.getMetrics?.();
+    const box = getRenderedPreviewBox();
+    if (!metrics?.pipRect || !box || !box.width || !box.height) return;
+
+    const dxCanvas = ((event.clientX - dragState.startClientX) * metrics.canvasWidth) / box.width;
+    const dyCanvas = ((event.clientY - dragState.startClientY) * metrics.canvasHeight) / box.height;
+    pipCustomPos = normalizePipPosition({
+      x: dragState.startPipX + dxCanvas,
+      y: dragState.startPipY + dyCanvas,
+      canvasWidth: metrics.canvasWidth,
+      canvasHeight: metrics.canvasHeight,
+      pipWidth: metrics.pipRect.width,
+      pipHeight: metrics.pipRect.height,
+      margin: metrics.margin,
+    });
+
+    if (ui.pipPosition.value !== "custom") {
+      ui.pipPosition.value = "custom";
+    }
+    compositeController.updateOptions({
+      pipPosition: "custom",
+      pipCustomPos,
+    });
+    syncPipDragHandle();
+  });
+
+  const endDrag = (event) => {
+    if (!dragState || (event.pointerId !== undefined && event.pointerId !== dragState.pointerId)) return;
+    dragState = null;
+    handle.classList.remove("is-dragging");
+    try {
+      handle.releasePointerCapture?.(event.pointerId);
+    } catch {
+      // Ignorar
+    }
+    savePreferences();
+  };
+
+  handle.addEventListener("pointerup", endDrag);
+  handle.addEventListener("pointercancel", endDrag);
+
+  ui.preview?.addEventListener("loadedmetadata", syncPipDragHandle);
+  ui.preview?.addEventListener("resize", syncPipDragHandle);
+  if (typeof ResizeObserver !== "undefined" && ui.preview) {
+    new ResizeObserver(syncPipDragHandle).observe(ui.preview);
+  }
+}
+
 function updateLivePipOptions() {
   savePreferences();
-  if (!compositeController) return;
+  if (!compositeController) {
+    syncPipDragHandle();
+    return;
+  }
   const settings = getSettings();
   compositeController.updateOptions({
     pipScale: PIP_SCALE_MAP[settings.pipSize] || 0.25,
     pipPosition: settings.pipPosition,
+    pipShape: settings.pipShape,
     pipMirror: settings.pipMirror,
+    pipCustomPos,
   });
+  syncPipDragHandle();
 }
 
 function init() {
@@ -819,6 +1044,7 @@ function init() {
   ui.format.addEventListener("change", savePreferences);
   ui.pipPosition.addEventListener("change", updateLivePipOptions);
   ui.pipSize.addEventListener("change", updateLivePipOptions);
+  ui.pipShape?.addEventListener("change", updateLivePipOptions);
   ui.pipMirror.addEventListener("change", updateLivePipOptions);
 
   ui.refreshDevicesBtn.addEventListener("click", () => {
@@ -829,6 +1055,7 @@ function init() {
   ui.stopBtn.addEventListener("click", () => stopRecording(false));
   ui.pauseBtn.addEventListener("click", togglePause);
   ui.muteMicBtn.addEventListener("click", toggleMicMute);
+  bindPipDragHandle();
 
   if (navigator.mediaDevices?.addEventListener) {
     navigator.mediaDevices.addEventListener("devicechange", () => {

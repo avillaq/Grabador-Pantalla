@@ -12,6 +12,7 @@ const ui = {
   pipControls: document.getElementById("pipControls"),
   pipPosition: document.getElementById("pipPosition"),
   pipSize: document.getElementById("pipSize"),
+  pipShape: document.getElementById("pipShape"),
   pipMirror: document.getElementById("pipMirror"),
   format: document.getElementById("format"),
   quality: document.getElementById("quality"),
@@ -24,6 +25,8 @@ const ui = {
   status: document.getElementById("status"),
   error: document.getElementById("error"),
   preview: document.getElementById("preview"),
+  pipDragHandle: document.getElementById("pipDragHandle"),
+  previewPipHint: document.getElementById("previewPipHint"),
   micMeter: document.getElementById("micMeter"),
   micMeterBar: document.getElementById("micMeterBar"),
 };
@@ -125,6 +128,7 @@ function getSettings() {
     cameraId: ui.cameraSelect.value,
     pipPosition: ui.pipPosition.value,
     pipSize: ui.pipSize.value,
+    pipShape: ui.pipShape ? ui.pipShape.value : "landscape",
     pipMirror: ui.pipMirror.checked,
     micId: ui.micSelect.value,
     format: ui.format.value,
@@ -163,6 +167,7 @@ function syncDisabledStates() {
   // PIP se puede ajustar en vivo durante la grabación
   ui.pipPosition.disabled = !availability.pipEnabled;
   ui.pipSize.disabled = !availability.pipEnabled;
+  if (ui.pipShape) ui.pipShape.disabled = !availability.pipEnabled;
   ui.pipMirror.disabled = !availability.pipEnabled;
 }
 

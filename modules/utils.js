@@ -88,15 +88,93 @@ export function computeEvenDimensions(sourceWidth, sourceHeight, maxWidth, maxHe
 }
 
 /**
+ * Calcula coordenadas de recorte y dibujo para ajustar una fuente en un rectángulo destino
+ * usando modo 'contain' (sin recorte) o 'cover' (recorte centrado sin deformación).
+ */
+export function computeFitRect(sourceWidth, sourceHeight, targetRect, mode = "contain") {
+  const sw = Math.max(1, Number(sourceWidth) || targetRect.width || 1);
+  const sh = Math.max(1, Number(sourceHeight) || targetRect.height || 1);
+  const tw = Math.max(1, Number(targetRect.width) || 1);
+  const th = Math.max(1, Number(targetRect.height) || 1);
+
+  if (mode === "cover") {
+    const targetRatio = tw / th;
+    const sourceRatio = sw / sh;
+    let cropW = sw;
+    let cropH = sh;
+    let sx = 0;
+    let sy = 0;
+
+    if (sourceRatio > targetRatio) {
+      cropW = sh * targetRatio;
+      sx = (sw - cropW) / 2;
+    } else if (sourceRatio < targetRatio) {
+      cropH = sw / targetRatio;
+      sy = (sh - cropH) / 2;
+    }
+
+    return {
+      sx: Math.max(0, sx),
+      sy: Math.max(0, sy),
+      sWidth: Math.max(1, cropW),
+      sHeight: Math.max(1, cropH),
+      dx: targetRect.x,
+      dy: targetRect.y,
+      dWidth: tw,
+      dHeight: th,
+    };
+  }
+
+  const scale = Math.min(tw / sw, th / sh);
+  const dWidth = Math.max(1, Math.round(sw * scale));
+  const dHeight = Math.max(1, Math.round(sh * scale));
+  const dx = Math.round(targetRect.x + (tw - dWidth) / 2);
+  const dy = Math.round(targetRect.y + (th - dHeight) / 2);
+
+  return {
+    sx: 0,
+    sy: 0,
+    sWidth: sw,
+    sHeight: sh,
+    dx,
+    dy,
+    dWidth,
+    dHeight,
+  };
+}
+
+/**
+ * Normaliza una coordenada (x, y) en píxeles del canvas al rango [0..1] dentro del área
+ * válida del PiP (respetando márgenes), para que sobreviva cambios de tamaño/forma.
+ */
+export function normalizePipPosition({
+  x,
+  y,
+  canvasWidth,
+  canvasHeight,
+  pipWidth,
+  pipHeight,
+  margin,
+}) {
+  const safeMargin = Number.isFinite(margin) ? margin : Math.max(12, Math.round(canvasWidth * 0.02));
+  const minX = safeMargin;
+  const maxX = Math.max(minX, canvasWidth - pipWidth - safeMargin);
+  const minY = safeMargin;
+  const maxY = Math.max(minY, canvasHeight - pipHeight - safeMargin);
+
+  const clampedX = Math.min(maxX, Math.max(minX, Number(x) || minX));
+  const clampedY = Math.min(maxY, Math.max(minY, Number(y) || minY));
+
+  return {
+    x: maxX > minX ? (clampedX - minX) / (maxX - minX) : 0,
+    y: maxY > minY ? (clampedY - minY) / (maxY - minY) : 0,
+  };
+}
+
+/**
  * Calcula el rectángulo de la cámara Picture-in-Picture dentro del canvas.
- * @param {{
- *   canvasWidth: number,
- *   canvasHeight: number,
- *   cameraWidth: number,
- *   cameraHeight: number,
- *   pipScale?: number,
- *   pipPosition?: string,
- * }} params
+ * Soporta posiciones de esquina, 'custom' con pipCustomPos ({ x: 0..1, y: 0..1 })
+ * y formas: 'landscape' (16:9 uniforme), 'square' (1:1), 'circle' (circular) y 'native'.
  */
 export function computePipRect({
   canvasWidth,
@@ -105,24 +183,135 @@ export function computePipRect({
   cameraHeight,
   pipScale = 0.25,
   pipPosition = "bottom-right",
+  pipShape = "landscape",
+  pipCustomPos = null,
 }) {
   const scale = Math.min(Math.max(pipScale, 0.14), 0.4);
   const baseSide = Math.min(canvasWidth, canvasHeight * (16 / 9));
-  const pipWidth = Math.max(80, Math.round(baseSide * scale));
-  const ratio = cameraHeight > 0 && cameraWidth > 0 ? cameraWidth / cameraHeight : 16 / 9;
-  const pipHeight = Math.max(60, Math.round(pipWidth / ratio));
+  const shape = ["landscape", "square", "circle", "native"].includes(pipShape)
+    ? pipShape
+    : "landscape";
+
+  let pipWidth;
+  let pipHeight;
+  let radius;
+
+  if (shape === "square" || shape === "circle") {
+    const side = Math.max(64, Math.round(baseSide * scale * 0.78));
+    pipWidth = side;
+    pipHeight = side;
+    radius = shape === "circle" ? Math.floor(side / 2) : Math.min(18, Math.round(side * 0.08));
+  } else {
+    const ratio =
+      shape === "native" && cameraHeight > 0 && cameraWidth > 0 ? cameraWidth / cameraHeight : 16 / 9;
+    pipWidth = Math.max(80, Math.round(baseSide * scale));
+    pipHeight = Math.max(60, Math.round(pipWidth / ratio));
+    radius = Math.min(18, Math.round(pipWidth * 0.06));
+  }
+
   const margin = Math.max(12, Math.round(canvasWidth * 0.02));
+  const minX = margin;
+  const maxX = Math.max(minX, canvasWidth - pipWidth - margin);
+  const minY = margin;
+  const maxY = Math.max(minY, canvasHeight - pipHeight - margin);
 
-  let x = canvasWidth - pipWidth - margin;
-  let y = canvasHeight - pipHeight - margin;
+  let x = maxX;
+  let y = maxY;
 
-  if (pipPosition.includes("left")) {
-    x = margin;
+  if (
+    pipPosition === "custom" &&
+    pipCustomPos &&
+    Number.isFinite(Number(pipCustomPos.x)) &&
+    Number.isFinite(Number(pipCustomPos.y))
+  ) {
+    const nx = Math.min(1, Math.max(0, Number(pipCustomPos.x)));
+    const ny = Math.min(1, Math.max(0, Number(pipCustomPos.y)));
+    x = Math.round(minX + nx * (maxX - minX));
+    y = Math.round(minY + ny * (maxY - minY));
+  } else {
+    if (pipPosition.includes("left")) {
+      x = minX;
+    }
+    if (pipPosition.includes("top")) {
+      y = minY;
+    }
   }
-  if (pipPosition.includes("top")) {
-    y = margin;
-  }
 
-  const radius = Math.min(18, Math.round(pipWidth * 0.06));
   return { x, y, width: pipWidth, height: pipHeight, radius };
+}
+
+/**
+ * Calcula el diseño lateral (Split): pantalla grande a la izquierda y cámara en columna
+ * derecha sin superponerse nunca sobre la presentación.
+ */
+export function computeSplitLayout({
+  canvasWidth,
+  canvasHeight,
+  cameraWidth,
+  cameraHeight,
+  pipScale = 0.25,
+  pipShape = "landscape",
+  padding = 16,
+  gap = 12,
+}) {
+  const innerBox = {
+    x: padding,
+    y: padding,
+    width: Math.max(2, canvasWidth - padding * 2),
+    height: Math.max(2, canvasHeight - padding * 2),
+  };
+
+  const sidebarRatio = pipScale <= 0.21 ? 0.2 : pipScale >= 0.3 ? 0.26 : 0.22;
+  const sidebarWidth = Math.max(160, Math.round(innerBox.width * sidebarRatio));
+  const stageWidth = Math.max(240, innerBox.width - sidebarWidth - gap);
+
+  const screenRect = {
+    x: innerBox.x,
+    y: innerBox.y,
+    width: stageWidth,
+    height: innerBox.height,
+    radius: 12,
+  };
+
+  const cameraBox = {
+    x: innerBox.x + stageWidth + gap,
+    y: innerBox.y,
+    width: innerBox.width - stageWidth - gap,
+    height: innerBox.height,
+  };
+
+  const shape = ["landscape", "square", "circle", "native"].includes(pipShape)
+    ? pipShape
+    : "landscape";
+
+  let camWidth;
+  let camHeight;
+  let camRadius;
+
+  if (shape === "square" || shape === "circle") {
+    const side = Math.max(64, Math.min(cameraBox.width, cameraBox.height));
+    camWidth = side;
+    camHeight = side;
+    camRadius = shape === "circle" ? Math.floor(side / 2) : Math.min(18, Math.round(side * 0.06));
+  } else {
+    const ratio =
+      shape === "native" && cameraWidth > 0 && cameraHeight > 0 ? cameraWidth / cameraHeight : 16 / 9;
+    camWidth = Math.max(64, Math.min(cameraBox.width, Math.round(cameraBox.height * ratio)));
+    camHeight = Math.max(48, Math.round(camWidth / ratio));
+    if (camHeight > cameraBox.height) {
+      camHeight = cameraBox.height;
+      camWidth = Math.max(64, Math.round(camHeight * ratio));
+    }
+    camRadius = Math.min(18, Math.round(camWidth * 0.04));
+  }
+
+  const cameraRect = {
+    x: Math.round(cameraBox.x + (cameraBox.width - camWidth) / 2),
+    y: Math.round(cameraBox.y + (cameraBox.height - camHeight) / 2),
+    width: camWidth,
+    height: camHeight,
+    radius: camRadius,
+  };
+
+  return { screenRect, cameraRect };
 }

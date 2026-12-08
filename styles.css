@@ -163,12 +163,20 @@ h1 {
   gap: 12px;
 }
 
+.field-row--align-end {
+  align-items: end;
+}
+
+.field-row--align-end .checkbox-field {
+  min-height: 40px;
+}
+
 .pip-controls,
 .device-controls {
   display: grid;
   gap: 12px;
   overflow: hidden;
-  max-height: 260px;
+  max-height: 300px;
   opacity: 1;
   transform: translateY(0);
   transition: max-height 0.25s ease, opacity 0.2s ease, transform 0.25s ease,
@@ -404,6 +412,30 @@ button:hover:not(:disabled) {
   background: #0b1120;
   min-height: 260px;
   border: 1px solid var(--border);
+}
+
+.pip-drag-handle {
+  position: absolute;
+  z-index: 2;
+  cursor: grab;
+  touch-action: none;
+  border: 2px dashed transparent;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pip-drag-handle:hover,
+.pip-drag-handle.is-dragging {
+  border-color: rgba(56, 189, 248, 0.92);
+  background: rgba(56, 189, 248, 0.12);
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.45);
+}
+
+.pip-drag-handle.is-dragging {
+  cursor: grabbing;
+}
+
+.pip-drag-handle[hidden] {
+  display: none;
 }
 
 .mic-meter {

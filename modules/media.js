@@ -1,7 +1,23 @@
-import { computeEvenDimensions, computePipRect } from "./utils.js";
+import { computeEvenDimensions, computeFitRect, computePipRect, computeSplitLayout } from "./utils.js";
+
+const loadedWorkletContexts = new WeakSet();
+
+function applyVideoContentHint(stream, hint) {
+  if (!stream || !hint) return stream;
+  stream.getVideoTracks().forEach((track) => {
+    try {
+      if (track && "contentHint" in track) {
+        track.contentHint = hint;
+      }
+    } catch {
+      // Ignorar si el navegador bloquea la propiedad
+    }
+  });
+  return stream;
+}
 
 async function getDisplayStream({ width, height, fps, withAudio }) {
-  return navigator.mediaDevices.getDisplayMedia({
+  const stream = await navigator.mediaDevices.getDisplayMedia({
     video: {
       cursor: "always",
       width: { ideal: width },
@@ -10,6 +26,7 @@ async function getDisplayStream({ width, height, fps, withAudio }) {
     },
     audio: !!withAudio,
   });
+  return applyVideoContentHint(stream, "detail");
 }
 
 async function getCameraStream({ deviceId, width, height, fps }) {
@@ -19,16 +36,18 @@ async function getCameraStream({ deviceId, width, height, fps }) {
     frameRate: { ideal: fps },
   };
   try {
-    return await navigator.mediaDevices.getUserMedia({
+    const stream = await navigator.mediaDevices.getUserMedia({
       video: deviceId ? { ...baseVideo, deviceId: { exact: deviceId } } : baseVideo,
       audio: false,
     });
+    return applyVideoContentHint(stream, "motion");
   } catch (error) {
     if (deviceId && (error?.name === "OverconstrainedError" || error?.name === "NotFoundError")) {
-      return navigator.mediaDevices.getUserMedia({
+      const stream = await navigator.mediaDevices.getUserMedia({
         video: baseVideo,
         audio: false,
       });
+      return applyVideoContentHint(stream, "motion");
     }
     throw error;
   }
@@ -63,7 +82,7 @@ function stopStreamTracks(stream) {
 
 /**
  * Mezcla las pistas de audio del sistema y del micrófono con control de ganancia,
- * compresor anti-clipping y un AnalyserNode reutilizable para el vúmetro.
+ * limitador suave anti-clipping y nodos reutilizables para el vúmetro.
  * Si solo hay audio de pantalla/pestaña (sin micrófono), devuelve la pista directa
  * para evitar re-muestreo y desfase de reloj en AudioContext al minimizar.
  */
@@ -75,6 +94,7 @@ async function mixAudioTracks({ screenStream, micStream }) {
     return {
       track: null,
       context: null,
+      micTapNode: null,
       micAnalyser: null,
       setMicMuted: () => {},
     };
@@ -84,12 +104,19 @@ async function mixAudioTracks({ screenStream, micStream }) {
     return {
       track: screenAudioTracks[0],
       context: null,
+      micTapNode: null,
       micAnalyser: null,
       setMicMuted: () => {},
     };
   }
 
-  const context = new AudioContext();
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  let context;
+  try {
+    context = new AudioCtx({ latencyHint: "playback" });
+  } catch {
+    context = new AudioCtx();
+  }
   if (context.state === "suspended") {
     await context.resume();
   }
@@ -99,11 +126,11 @@ async function mixAudioTracks({ screenStream, micStream }) {
   destination.channelCountMode = "explicit";
 
   const compressor = context.createDynamicsCompressor();
-  compressor.threshold.value = -12;
-  compressor.knee.value = 18;
+  compressor.threshold.value = -6;
+  compressor.knee.value = 12;
   compressor.ratio.value = 4;
   compressor.attack.value = 0.003;
-  compressor.release.value = 0.2;
+  compressor.release.value = 0.12;
   compressor.connect(destination);
 
   if (screenAudioTracks.length) {
@@ -131,11 +158,110 @@ async function mixAudioTracks({ screenStream, micStream }) {
   return {
     track: destination.stream.getAudioTracks()[0] || null,
     context,
+    micTapNode: micGain,
     micAnalyser,
     setMicMuted(muted) {
       micGain.gain.setTargetAtTime(muted ? 0 : 1, context.currentTime, 0.015);
     },
   };
+}
+
+/**
+ * Conecta un vúmetro basado en AudioWorklet fuera del hilo principal,
+ * reutilizando el AudioContext/nodo existente cuando está disponible.
+ */
+async function startAudioWorkletMeter({
+  context = null,
+  sourceNode = null,
+  stream = null,
+  onLevel = null,
+  intervalMs = 45,
+} = {}) {
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx || !("audioWorklet" in AudioCtx.prototype)) {
+    return null;
+  }
+
+  const ownsContext = !context;
+  let activeContext = context;
+  if (!activeContext) {
+    try {
+      activeContext = new AudioCtx({ latencyHint: "playback" });
+    } catch {
+      activeContext = new AudioCtx();
+    }
+  }
+
+  try {
+    if (activeContext.state === "suspended") {
+      await activeContext.resume();
+    }
+
+    if (!loadedWorkletContexts.has(activeContext)) {
+      await activeContext.audioWorklet.addModule(new URL("./volumeProcessor.js", import.meta.url));
+      loadedWorkletContexts.add(activeContext);
+    }
+
+    const inputSource =
+      sourceNode || (stream ? activeContext.createMediaStreamSource(stream) : null);
+    if (!inputSource) {
+      if (ownsContext && activeContext.state !== "closed") {
+        activeContext.close().catch(() => {});
+      }
+      return null;
+    }
+
+    const workletNode = new AudioWorkletNode(activeContext, "mic-volume-processor", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      processorOptions: {
+        intervalMs,
+        gainFactor: 3.2,
+      },
+    });
+
+    const silentSink = activeContext.createGain();
+    silentSink.gain.value = 0;
+
+    workletNode.port.onmessage = (event) => {
+      if (event?.data?.type === "level" && typeof onLevel === "function") {
+        onLevel(event.data.level);
+      }
+    };
+
+    inputSource.connect(workletNode);
+    workletNode.connect(silentSink);
+    silentSink.connect(activeContext.destination);
+
+    return {
+      stop() {
+        try {
+          workletNode.port.postMessage({ type: "stop" });
+        } catch {
+          // Ignorar
+        }
+        try {
+          inputSource.disconnect(workletNode);
+        } catch {
+          // Ignorar
+        }
+        try {
+          workletNode.disconnect();
+          silentSink.disconnect();
+        } catch {
+          // Ignorar
+        }
+        if (ownsContext && activeContext.state !== "closed") {
+          activeContext.close().catch(() => {});
+        }
+      },
+    };
+  } catch (err) {
+    if (ownsContext && activeContext && activeContext.state !== "closed") {
+      activeContext.close().catch(() => {});
+    }
+    throw err;
+  }
 }
 
 function waitForVideoReady(video) {
@@ -157,25 +283,76 @@ function waitForVideoReady(video) {
 }
 
 function drawRoundedRectPath(ctx, x, y, width, height, radius) {
+  const r = Math.min(Math.max(0, radius), width / 2, height / 2);
   ctx.beginPath();
   if (typeof ctx.roundRect === "function") {
-    ctx.roundRect(x, y, width, height, radius);
+    ctx.roundRect(x, y, width, height, r);
   } else {
-    ctx.moveTo(x + radius, y);
-    ctx.lineTo(x + width - radius, y);
-    ctx.quadraticCurveTo(x + width, y, x + width, y + radius);
-    ctx.lineTo(x + width, y + height - radius);
-    ctx.quadraticCurveTo(x + width, y + height, x + width - radius, y + height);
-    ctx.lineTo(x + radius, y + height);
-    ctx.quadraticCurveTo(x, y + height, x, y + height - radius);
-    ctx.lineTo(x, y + radius);
-    ctx.quadraticCurveTo(x, y, x + radius, y);
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + width - r, y);
+    ctx.quadraticCurveTo(x + width, y, x + width, y + r);
+    ctx.lineTo(x + width, y + height - r);
+    ctx.quadraticCurveTo(x + width, y + height, x + width - r, y + height);
+    ctx.lineTo(x + r, y + height);
+    ctx.quadraticCurveTo(x, y + height, x, y + height - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
     ctx.closePath();
   }
 }
 
+function drawCameraOverlay(ctx, cameraVideo, rect, mirror) {
+  const fit = computeFitRect(cameraVideo.videoWidth, cameraVideo.videoHeight, rect, "cover");
+
+  ctx.save();
+  drawRoundedRectPath(ctx, rect.x + 2, rect.y + 4, rect.width, rect.height, rect.radius);
+  ctx.fillStyle = "rgba(2, 6, 23, 0.35)";
+  ctx.fill();
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, rect.radius);
+  ctx.clip();
+
+  if (mirror) {
+    ctx.translate(rect.x + rect.width, rect.y);
+    ctx.scale(-1, 1);
+    ctx.drawImage(
+      cameraVideo,
+      fit.sx,
+      fit.sy,
+      fit.sWidth,
+      fit.sHeight,
+      0,
+      0,
+      fit.dWidth,
+      fit.dHeight
+    );
+  } else {
+    ctx.drawImage(
+      cameraVideo,
+      fit.sx,
+      fit.sy,
+      fit.sWidth,
+      fit.sHeight,
+      fit.dx,
+      fit.dy,
+      fit.dWidth,
+      fit.dHeight
+    );
+  }
+  ctx.restore();
+
+  ctx.save();
+  drawRoundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, rect.radius);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
- * Crea un stream compuesto (Pantalla + PIP de cámara) usando un Web Worker como reloj
+ * Crea un stream compuesto (Pantalla + PIP o Split de cámara) usando un Web Worker como reloj
  * para evitar el throttling de requestAnimationFrame en segundo plano.
  */
 async function createCompositeStream({
@@ -186,7 +363,9 @@ async function createCompositeStream({
   fps = 30,
   pipScale = 0.25,
   pipPosition = "bottom-right",
+  pipShape = "landscape",
   pipMirror = true,
+  pipCustomPos = null,
 }) {
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d", { alpha: false });
@@ -224,16 +403,21 @@ async function createCompositeStream({
   const state = {
     pipScale,
     pipPosition,
+    pipShape,
     pipMirror,
+    pipCustomPos: pipCustomPos ? { ...pipCustomPos } : null,
     paused: false,
     stopped: false,
   };
 
   let cachedPipKey = "";
   let cachedPipRect = null;
+  let cachedSplitKey = "";
+  let cachedSplitLayout = null;
 
   const getPipRect = () => {
-    const key = `${canvas.width}x${canvas.height}:${cameraVideo.videoWidth}x${cameraVideo.videoHeight}:${state.pipScale}:${state.pipPosition}`;
+    const customKey = state.pipCustomPos ? `${state.pipCustomPos.x},${state.pipCustomPos.y}` : "";
+    const key = `${canvas.width}x${canvas.height}:${cameraVideo.videoWidth}x${cameraVideo.videoHeight}:${state.pipScale}:${state.pipPosition}:${state.pipShape}:${customKey}`;
     if (key !== cachedPipKey || !cachedPipRect) {
       cachedPipKey = key;
       cachedPipRect = computePipRect({
@@ -243,13 +427,71 @@ async function createCompositeStream({
         cameraHeight: cameraVideo.videoHeight,
         pipScale: state.pipScale,
         pipPosition: state.pipPosition,
+        pipShape: state.pipShape,
+        pipCustomPos: state.pipCustomPos,
       });
     }
     return cachedPipRect;
   };
 
+  const getSplitLayout = () => {
+    const key = `${canvas.width}x${canvas.height}:${cameraVideo.videoWidth}x${cameraVideo.videoHeight}:${state.pipScale}:${state.pipShape}`;
+    if (key !== cachedSplitKey || !cachedSplitLayout) {
+      cachedSplitKey = key;
+      cachedSplitLayout = computeSplitLayout({
+        canvasWidth: canvas.width,
+        canvasHeight: canvas.height,
+        cameraWidth: cameraVideo.videoWidth,
+        cameraHeight: cameraVideo.videoHeight,
+        pipScale: state.pipScale,
+        pipShape: state.pipShape,
+      });
+    }
+    return cachedSplitLayout;
+  };
+
   const drawFrame = () => {
     if (state.stopped || state.paused) return;
+
+    if (state.pipPosition === "split") {
+      const { screenRect, cameraRect } = getSplitLayout();
+      ctx.fillStyle = "#060911";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      drawRoundedRectPath(ctx, screenRect.x, screenRect.y, screenRect.width, screenRect.height, screenRect.radius);
+      ctx.fillStyle = "#000000";
+      ctx.fill();
+      ctx.clip();
+
+      if (screenVideo.readyState >= 2 && screenVideo.videoWidth > 0) {
+        const fit = computeFitRect(screenVideo.videoWidth, screenVideo.videoHeight, screenRect, "contain");
+        ctx.drawImage(
+          screenVideo,
+          fit.sx,
+          fit.sy,
+          fit.sWidth,
+          fit.sHeight,
+          fit.dx,
+          fit.dy,
+          fit.dWidth,
+          fit.dHeight
+        );
+      }
+      ctx.restore();
+
+      ctx.save();
+      drawRoundedRectPath(ctx, screenRect.x, screenRect.y, screenRect.width, screenRect.height, screenRect.radius);
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+      ctx.stroke();
+      ctx.restore();
+
+      if (cameraVideo.readyState >= 2 && cameraVideo.videoWidth > 0) {
+        drawCameraOverlay(ctx, cameraVideo, cameraRect, state.pipMirror);
+      }
+      return;
+    }
 
     if (screenVideo.readyState >= 2 && screenVideo.videoWidth > 0) {
       const sw = screenVideo.videoWidth;
@@ -272,33 +514,7 @@ async function createCompositeStream({
     }
 
     if (cameraVideo.readyState >= 2 && cameraVideo.videoWidth > 0) {
-      const rect = getPipRect();
-
-      ctx.save();
-      drawRoundedRectPath(ctx, rect.x + 2, rect.y + 4, rect.width, rect.height, rect.radius);
-      ctx.fillStyle = "rgba(2, 6, 23, 0.35)";
-      ctx.fill();
-      ctx.restore();
-
-      ctx.save();
-      drawRoundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, rect.radius);
-      ctx.clip();
-
-      if (state.pipMirror) {
-        ctx.translate(rect.x + rect.width, rect.y);
-        ctx.scale(-1, 1);
-        ctx.drawImage(cameraVideo, 0, 0, rect.width, rect.height);
-      } else {
-        ctx.drawImage(cameraVideo, rect.x, rect.y, rect.width, rect.height);
-      }
-      ctx.restore();
-
-      ctx.save();
-      drawRoundedRectPath(ctx, rect.x, rect.y, rect.width, rect.height, rect.radius);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
-      ctx.stroke();
-      ctx.restore();
+      drawCameraOverlay(ctx, cameraVideo, getPipRect(), state.pipMirror);
     }
   };
 
@@ -341,8 +557,21 @@ async function createCompositeStream({
   const updateOptions = (next = {}) => {
     if (typeof next.pipScale === "number") state.pipScale = next.pipScale;
     if (typeof next.pipPosition === "string") state.pipPosition = next.pipPosition;
+    if (typeof next.pipShape === "string") state.pipShape = next.pipShape;
     if (typeof next.pipMirror === "boolean") state.pipMirror = next.pipMirror;
+    if (next.pipCustomPos && typeof next.pipCustomPos === "object") {
+      state.pipCustomPos = { x: next.pipCustomPos.x, y: next.pipCustomPos.y };
+    }
   };
+
+  const getMetrics = () => ({
+    canvasWidth: canvas.width,
+    canvasHeight: canvas.height,
+    pipPosition: state.pipPosition,
+    pipShape: state.pipShape,
+    pipRect: state.pipPosition === "split" ? null : getPipRect(),
+    margin: Math.max(12, Math.round(canvas.width * 0.02)),
+  });
 
   const pause = () => {
     if (state.stopped || state.paused) return;
@@ -370,7 +599,7 @@ async function createCompositeStream({
     cameraVideo.srcObject = null;
   };
 
-  return { stream, pause, resume, stop, updateOptions };
+  return { stream, pause, resume, stop, updateOptions, getMetrics };
 }
 
 export {
@@ -378,6 +607,7 @@ export {
   getCameraStream,
   getMicStream,
   mixAudioTracks,
+  startAudioWorkletMeter,
   createCompositeStream,
   stopStreamTracks,
 };

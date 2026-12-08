@@ -56,12 +56,14 @@
           <div id="pipControls" class="pip-controls is-collapsed">
             <div class="field-row">
               <div class="field">
-                <label for="pipPosition">Posición de cámara</label>
+                <label for="pipPosition">Diseño / posición</label>
                 <select id="pipPosition">
                   <option value="bottom-right" selected>Abajo derecha</option>
                   <option value="bottom-left">Abajo izquierda</option>
                   <option value="top-right">Arriba derecha</option>
                   <option value="top-left">Arriba izquierda</option>
+                  <option value="custom">Libre (arrastrable)</option>
+                  <option value="split">Lateral (Split)</option>
                 </select>
               </div>
 
@@ -75,10 +77,22 @@
               </div>
             </div>
 
-            <label class="checkbox-field" for="pipMirror">
-              <input id="pipMirror" type="checkbox" checked />
-              <span>Espejar cámara</span>
-            </label>
+            <div class="field-row field-row--align-end">
+              <div class="field">
+                <label for="pipShape">Forma de cámara</label>
+                <select id="pipShape">
+                  <option value="landscape" selected>Panorámica (16:9)</option>
+                  <option value="square">Cuadrada (1:1)</option>
+                  <option value="circle">Circular</option>
+                  <option value="native">Original</option>
+                </select>
+              </div>
+
+              <label class="checkbox-field" for="pipMirror">
+                <input id="pipMirror" type="checkbox" checked />
+                <span>Espejar cámara</span>
+              </label>
+            </div>
           </div>
 
           <div id="micControls" class="device-controls is-collapsed">
@@ -186,7 +200,17 @@
           <h2>Vista previa</h2>
           <div class="video-stack">
             <video id="preview" autoplay muted playsinline></video>
+            <div
+              id="pipDragHandle"
+              class="pip-drag-handle"
+              hidden
+              aria-hidden="true"
+              title="Arrastra para mover la cámara"
+            ></div>
           </div>
+          <p id="previewPipHint" class="hint" hidden>
+            Arrastra el recuadro de la cámara sobre la vista previa durante la grabación o elige Lateral (Split).
+          </p>
           <div id="micMeter" class="mic-meter" hidden>
             <span class="mic-meter__label">Micrófono</span>
             <span class="mic-meter__track">

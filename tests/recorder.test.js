@@ -5,6 +5,18 @@ import {
   isWebCodecsSupported,
   pickMediaRecorderMimeType,
 } from "../modules/recorder.js";
+import { fixWebmBuffer, fixWebmDuration } from "../modules/webmFixer.js";
+import { createWakeLockController } from "../modules/wakeLock.js";
+
+function makeEbmlSection(idBytes, payloadBytes) {
+  const len = payloadBytes.length;
+  // Use 1-byte VINT for small test sections (<127)
+  const out = new Uint8Array(idBytes.length + 1 + len);
+  out.set(idBytes, 0);
+  out[idBytes.length] = 0x80 | len;
+  out.set(payloadBytes, idBytes.length + 1);
+  return out;
+}
 
 test("isWebCodecsSupported returns false in Node without browser globals", () => {
   assert.equal(isWebCodecsSupported(), false);
@@ -58,4 +70,113 @@ test("createTimestampAligner preserves cross-track startup offset, pauses, and m
     pausedTotalUs: 2_000_000,
   });
   assert.equal(vNonMono, 286_666 + 33_333);
+});
+
+test("fixWebmBuffer and fixWebmDuration inject Duration into WebM Segment Info when missing", async () => {
+  // Minimal EBML header + Segment(Info(TimecodeScale=1_000_000))
+  const ebmlHeader = makeEbmlSection([0x1a, 0x45, 0xdf, 0xa3], new Uint8Array([0x42, 0x86, 0x81, 0x01]));
+  const timecodeScale = makeEbmlSection([0x2a, 0xd7, 0xb1], new Uint8Array([0x0f, 0x42, 0x40]));
+  const info = makeEbmlSection([0x15, 0x49, 0xa9, 0x66], timecodeScale);
+  const segment = makeEbmlSection([0x18, 0x53, 0x80, 0x67], info);
+
+  const sampleWebm = new Uint8Array(ebmlHeader.length + segment.length);
+  sampleWebm.set(ebmlHeader, 0);
+  sampleWebm.set(segment, ebmlHeader.length);
+
+  const firstPass = fixWebmBuffer(sampleWebm, 12_345);
+  assert.equal(firstPass.fixed, true);
+  assert.ok(firstPass.bytes.length > sampleWebm.length);
+
+  // Verify big-endian IEEE 754 float64 12345 is present after 0x44 0x89 0x88
+  const idx = firstPass.bytes.findIndex(
+    (b, i, arr) => b === 0x44 && arr[i + 1] === 0x89 && arr[i + 2] === 0x88
+  );
+  assert.ok(idx >= 0, "Duration EBML element (0x4489, 8 bytes) should be inserted");
+  const view = new DataView(firstPass.bytes.buffer, firstPass.bytes.byteOffset + idx + 3, 8);
+  assert.equal(view.getFloat64(0, false), 12_345);
+
+  // Second pass should see valid duration > 0 and leave bytes untouched
+  const secondPass = fixWebmBuffer(firstPass.bytes, 99_999);
+  assert.equal(secondPass.fixed, false);
+
+  // fixWebmDuration should return fixed WebM Blob and ignore MP4 blobs
+  const fixedBlob = await fixWebmDuration(new Blob([sampleWebm], { type: "video/webm" }), 5_000);
+  assert.ok(fixedBlob.size > sampleWebm.length);
+
+  const mp4Blob = new Blob([new Uint8Array([1, 2, 3])], { type: "video/mp4" });
+  const untouchedMp4 = await fixWebmDuration(mp4Blob, 5_000);
+  assert.equal(untouchedMp4, mp4Blob);
+});
+
+test("createWakeLockController acquires during active recording and releases on pause/stop", async () => {
+  const originalNavigator = globalThis.navigator;
+  const originalDocument = globalThis.document;
+
+  let recordingActive = false;
+  let requestCount = 0;
+  let releaseCount = 0;
+  const listeners = new Map();
+
+  try {
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: {
+        wakeLock: {
+          async request(type) {
+            assert.equal(type, "screen");
+            requestCount += 1;
+            const sentinel = {
+              released: false,
+              addEventListener() {},
+              async release() {
+                sentinel.released = true;
+                releaseCount += 1;
+              },
+            };
+            return sentinel;
+          },
+        },
+      },
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: {
+        visibilityState: "visible",
+        addEventListener(ev, fn) {
+          listeners.set(ev, fn);
+        },
+        removeEventListener(ev) {
+          listeners.delete(ev);
+        },
+      },
+    });
+
+    const controller = createWakeLockController({ isActive: () => recordingActive });
+    assert.equal(controller.isSupported(), true);
+
+    await controller.sync();
+    assert.equal(requestCount, 0);
+    assert.equal(controller.isHeld(), false);
+
+    recordingActive = true;
+    await controller.sync();
+    assert.equal(requestCount, 1);
+    assert.equal(controller.isHeld(), true);
+
+    recordingActive = false;
+    await controller.release();
+    assert.equal(releaseCount, 1);
+    assert.equal(controller.isHeld(), false);
+
+    await controller.destroy();
+  } finally {
+    Object.defineProperty(globalThis, "navigator", {
+      configurable: true,
+      value: originalNavigator,
+    });
+    Object.defineProperty(globalThis, "document", {
+      configurable: true,
+      value: originalDocument,
+    });
+  }
 });
