@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Grabador de Pantalla</title>
+    <title>Grabador Estudio</title>
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <link rel="stylesheet" href="styles.css" />
   </head>
@@ -11,12 +11,9 @@
     <div class="page">
       <header class="hero">
         <div class="hero__top">
-          <div>
+          <div class="hero__title">
             <p class="eyebrow">Grabador web</p>
-            <h1>Grabador de Pantalla</h1>
-            <p class="subtitle">
-              Captura pantalla, cámara y micrófono.
-            </p>
+            <h1>Grabador Estudio</h1>
           </div>
           <button
             id="themeToggleBtn"
@@ -31,7 +28,7 @@
       </header>
 
       <main class="grid">
-        <section class="panel">
+        <section class="panel config-panel">
           <h2>Configuración</h2>
 
           <div class="field">
@@ -46,11 +43,26 @@
             </select>
           </div>
 
-          <div id="cameraControls" class="device-controls is-collapsed">
-            <div class="field">
-              <label for="cameraSelect">Cámara</label>
-              <select id="cameraSelect"></select>
+          <div class="device-pair">
+            <div id="cameraControls" class="device-controls is-collapsed">
+              <div class="field">
+                <label for="cameraSelect">Cámara</label>
+                <select id="cameraSelect"></select>
+              </div>
             </div>
+
+            <div id="micControls" class="device-controls is-collapsed">
+              <div class="field">
+                <label for="micSelect">Micrófono</label>
+                <select id="micSelect"></select>
+              </div>
+            </div>
+          </div>
+
+          <div id="deviceActions" class="device-actions is-collapsed">
+            <button id="refreshDevicesBtn" class="ghost" type="button">
+              Actualizar dispositivos
+            </button>
           </div>
 
           <div id="pipControls" class="pip-controls is-collapsed">
@@ -95,19 +107,6 @@
             </div>
           </div>
 
-          <div id="micControls" class="device-controls is-collapsed">
-            <div class="field">
-              <label for="micSelect">Micrófono</label>
-              <select id="micSelect"></select>
-            </div>
-          </div>
-
-          <div id="deviceActions" class="device-actions is-collapsed">
-            <button id="refreshDevicesBtn" class="ghost" type="button">
-              Actualizar dispositivos
-            </button>
-          </div>
-
           <div class="field-row">
             <div class="field">
               <label for="format">Formato</label>
@@ -136,72 +135,20 @@
             <input id="fileName" type="text" value="grabacion" placeholder="grabacion" />
           </div>
 
-          <div class="controls">
-            <button id="startBtn" class="primary" type="button">Iniciar</button>
-            <button id="pauseBtn" type="button" disabled>Pausar</button>
-            <button
-              id="muteMicBtn"
-              class="ghost icon-btn"
-              type="button"
-              aria-label="Silenciar micrófono"
-              title="Silenciar micrófono"
-              aria-pressed="false"
-              hidden
-              disabled
-            >
-              <svg
-                class="icon icon-mic-on"
-                viewBox="0 0 24 24"
-                width="18"
-                height="18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
-                <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
-                <line x1="12" x2="12" y1="19" y2="22" />
-              </svg>
-              <svg
-                class="icon icon-mic-off"
-                viewBox="0 0 24 24"
-                width="18"
-                height="18"
-                fill="none"
-                stroke="currentColor"
-                stroke-width="2"
-                stroke-linecap="round"
-                stroke-linejoin="round"
-                aria-hidden="true"
-              >
-                <line x1="2" x2="22" y1="2" y2="22" />
-                <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
-                <path d="M5 10v2a7 7 0 0 0 12 5" />
-                <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
-                <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
-                <line x1="12" x2="12" y1="19" y2="22" />
-              </svg>
-            </button>
-            <button id="stopBtn" class="danger" type="button" disabled>Detener</button>
-          </div>
-
-          <div class="meta">
-            <span id="timer" class="timer">00:00</span>
-            <span id="status" class="status status--idle" aria-live="polite">Listo</span>
-          </div>
-
-          <p id="error" class="error" role="alert" aria-live="assertive" hidden></p>
-
           <p class="hint">
             El audio del sistema se autoriza al seleccionar la pantalla o pestaña.
           </p>
         </section>
 
         <section class="panel preview">
-          <h2>Vista previa</h2>
+          <div class="preview__header">
+            <h2>Vista previa</h2>
+            <div class="meta">
+              <span id="timer" class="timer">00:00</span>
+              <span id="status" class="status status--idle" aria-live="polite">Listo</span>
+            </div>
+          </div>
+
           <div class="video-stack">
             <video id="preview" autoplay muted playsinline></video>
             <div
@@ -212,12 +159,69 @@
               title="Arrastra para mover la cámara"
             ></div>
           </div>
-          <div id="micMeter" class="mic-meter" hidden>
-            <span class="mic-meter__label">Micrófono</span>
-            <span class="mic-meter__track">
-              <span id="micMeterBar" class="mic-meter__bar"></span>
-            </span>
+
+          <div class="studio-bar">
+            <div class="controls">
+              <button id="startBtn" class="primary" type="button">Iniciar</button>
+              <button id="pauseBtn" type="button" disabled>Pausar</button>
+              <button
+                id="muteMicBtn"
+                class="ghost icon-btn"
+                type="button"
+                aria-label="Silenciar micrófono"
+                title="Silenciar micrófono"
+                aria-pressed="false"
+                hidden
+                disabled
+              >
+                <svg
+                  class="icon icon-mic-on"
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" />
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+                <svg
+                  class="icon icon-mic-off"
+                  viewBox="0 0 24 24"
+                  width="18"
+                  height="18"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                >
+                  <line x1="2" x2="22" y1="2" y2="22" />
+                  <path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2" />
+                  <path d="M5 10v2a7 7 0 0 0 12 5" />
+                  <path d="M15 9.34V5a3 3 0 0 0-5.68-1.33" />
+                  <path d="M9 9v3a3 3 0 0 0 5.12 2.12" />
+                  <line x1="12" x2="12" y1="19" y2="22" />
+                </svg>
+              </button>
+              <button id="stopBtn" class="danger" type="button" disabled>Detener</button>
+            </div>
+
+            <div id="micMeter" class="mic-meter" hidden>
+              <span class="mic-meter__label">Micrófono</span>
+              <span class="mic-meter__track">
+                <span id="micMeterBar" class="mic-meter__bar"></span>
+              </span>
+            </div>
           </div>
+
+          <p id="error" class="error" role="alert" aria-live="assertive" hidden></p>
         </section>
       </main>
     </div>
