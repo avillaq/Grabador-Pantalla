@@ -3,18 +3,117 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Grabador Estudio</title>
-    <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+    <title>Grabador Estudio — Graba pantalla, cámara y audio gratis en tu navegador</title>
+    <meta
+      name="description"
+      content="Graba tu pantalla, cámara y audio del sistema o micrófono directo en el navegador. Exporta en MP4 o WebM hasta 4K, con cámara PiP o lado a lado, sin instalar nada ni marcas de agua."
+    />
+    <meta
+      name="keywords"
+      content="grabador de pantalla, grabar pantalla online, grabador estudio, grabar pantalla con camara, grabar pantalla y audio, grabador de pantalla gratis sin marca de agua, grabar pantalla mp4, grabar pantalla 4k"
+    />
+    <meta name="author" content="Grabador Estudio" />
+    <meta name="application-name" content="Grabador Estudio" />
+    <meta
+      name="robots"
+      content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#fbfcf8" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#020617" media="(prefers-color-scheme: dark)" />
+
+    <link rel="canonical" href="https://grabador-pantalla.vercel.app/" />
+    <link rel="alternate" hreflang="es" href="https://grabador-pantalla.vercel.app/" />
+    <link rel="alternate" hreflang="x-default" href="https://grabador-pantalla.vercel.app/" />
+
+    <link rel="icon" type="image/svg+xml" href="assets/favicon.svg" />
+    <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png" />
+    <link rel="manifest" href="site.webmanifest" />
     <link rel="stylesheet" href="styles.css" />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:locale" content="es_ES" />
+    <meta property="og:site_name" content="Grabador Estudio" />
+    <meta
+      property="og:title"
+      content="Grabador Estudio — Graba pantalla, cámara y audio gratis en tu navegador"
+    />
+    <meta
+      property="og:description"
+      content="Captura pantalla, cámara (PiP arrastrable o lado a lado) y audio en MP4 o WebM hasta 4K. Sin descargas, sin marcas de agua y 100% privado."
+    />
+    <meta property="og:url" content="https://grabador-pantalla.vercel.app/" />
+    <meta property="og:image" content="https://grabador-pantalla.vercel.app/assets/og-image.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="Vista previa de Grabador Estudio grabando pantalla con cámara flotante y vúmetro de micrófono"
+    />
+
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="Grabador Estudio — Graba pantalla, cámara y audio gratis en tu navegador"
+    />
+    <meta
+      name="twitter:description"
+      content="Graba pantalla, cámara y audio en MP4 o WebM hasta 4K directo en tu navegador, sin instalar nada ni marcas de agua."
+    />
+    <meta name="twitter:image" content="https://grabador-pantalla.vercel.app/assets/og-image.png" />
+    <meta
+      name="twitter:image:alt"
+      content="Vista previa de Grabador Estudio grabando pantalla con cámara flotante"
+    />
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Grabador Estudio",
+        "alternateName": "Grabador de Pantalla Web",
+        "url": "https://grabador-pantalla.vercel.app/",
+        "image": "https://grabador-pantalla.vercel.app/assets/og-image.png",
+        "description": "Aplicación web gratuita para grabar pantalla, cámara y audio del sistema o micrófono en MP4 y WebM hasta 4K directo desde el navegador, sin marcas de agua ni subida de archivos.",
+        "applicationCategory": "MultimediaApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requiere un navegador moderno con soporte de captura de pantalla y MediaRecorder o WebCodecs.",
+        "inLanguage": "es",
+        "isAccessibleForFree": true,
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "USD"
+        },
+        "featureList": [
+          "Grabación de pantalla completa, ventana o pestaña",
+          "Cámara superpuesta (PiP arrastrable) y vista lateral lado a lado",
+          "Captura simultánea de audio del sistema y micrófono con vúmetro",
+          "Exportación en MP4 y WebM desde 720p hasta 4K (2160p)",
+          "Vista previa de encuadre y cuenta regresiva 3-2-1",
+          "Procesamiento 100% local en el navegador sin marcas de agua"
+        ]
+      }
+    </script>
   </head>
   <body>
     <div class="page">
       <header class="hero">
         <div class="hero__top">
-          <div class="hero__title">
-            <p class="eyebrow">Grabador web</p>
-            <h1>Grabador Estudio</h1>
-            <p class="subtitle">Captura pantalla, cámara y micrófono.</p>
+          <div class="hero__brand">
+            <img
+              class="hero__logo"
+              src="assets/favicon.svg"
+              width="44"
+              height="44"
+              alt=""
+              aria-hidden="true"
+            />
+            <div class="hero__title">
+              <h1>Grabador Estudio</h1>
+              <p class="subtitle">Captura pantalla, cámara y micrófono.</p>
+            </div>
           </div>
           <button
             id="themeToggleBtn"
@@ -239,6 +338,10 @@
           <p id="error" class="error" role="alert" aria-live="assertive" hidden></p>
         </section>
       </main>
+
+      <footer class="site-footer">
+        <p>Graba pantalla, cámara y audio en MP4 o WebM directo en tu navegador, sin marcas de agua.</p>
+      </footer>
     </div>
 
     <script type="module" src="app.js"></script>
