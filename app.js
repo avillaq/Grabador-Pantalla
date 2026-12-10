@@ -4,6 +4,7 @@ import {
   setError,
   setQualityNotice,
   setTimer,
+  setRecordingTitleMode,
   setPreviewStream,
   setPreviewPlaceholderText,
   setCountdown,
@@ -228,6 +229,7 @@ function updateQualityNotice() {
 }
 
 function syncControlsForState() {
+  setRecordingTitleMode(appState);
   const { mode } = getSettings();
   const screenMode = isScreenMode(mode);
   const hasLiveMic = needsMic(mode) && isStreamLive(micStream);

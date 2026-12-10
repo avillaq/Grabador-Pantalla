@@ -38,9 +38,34 @@ const ui = {
 };
 
 const statusClasses = ["status--idle", "status--ready", "status--recording", "status--paused"];
+const baseDocumentTitle = typeof document !== "undefined" ? document.title : "Grabador Estudio";
 let configLockMode = false; // false | "sources" | true
 let lastMicPercent = -1;
 let lastMicHot = false;
+let lastTimerText = "";
+let recordingTitleMode = "idle"; // "idle" | "recording" | "paused"
+let lastDocumentTitle = baseDocumentTitle;
+
+function syncDocumentTitle() {
+  const timeText = lastTimerText || "00:00";
+  let nextTitle = baseDocumentTitle;
+  if (recordingTitleMode === "recording") {
+    nextTitle = `${timeText} - Grabando`;
+  } else if (recordingTitleMode === "paused") {
+    nextTitle = `${timeText} - Pausa`;
+  }
+  if (nextTitle !== lastDocumentTitle) {
+    lastDocumentTitle = nextTitle;
+    document.title = nextTitle;
+  }
+}
+
+function setRecordingTitleMode(mode) {
+  const nextMode = mode === "recording" || mode === "paused" ? mode : "idle";
+  if (nextMode === recordingTitleMode) return;
+  recordingTitleMode = nextMode;
+  syncDocumentTitle();
+}
 
 const availability = {
   cameraEnabled: false,
@@ -68,7 +93,13 @@ function setQualityNotice(message) {
 }
 
 function setTimer(ms) {
-  ui.timer.textContent = formatTime(ms);
+  const formatted = formatTime(ms);
+  if (formatted === lastTimerText) return;
+  lastTimerText = formatted;
+  ui.timer.textContent = formatted;
+  if (recordingTitleMode !== "idle") {
+    syncDocumentTitle();
+  }
 }
 
 function setPreviewStream(stream) {
@@ -286,6 +317,7 @@ export {
   setError,
   setQualityNotice,
   setTimer,
+  setRecordingTitleMode,
   setPreviewStream,
   setPreviewPlaceholderText,
   setCountdown,
